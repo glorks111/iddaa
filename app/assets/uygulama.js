@@ -4,263 +4,506 @@ const KOK = location.origin + "/";
 const URL_NESINE = "https://cdnbulten.nesine.com/api/bulten/getprebultenfull";
 const URL_IDDAA = "https://sportsbookv2.iddaa.com/sportsbook/events?st=1&type=0&version=0";
 const URL_CONFIG = "https://sportsbookv2.iddaa.com/sportsbook/get_market_config";
-const GECMIS_ANAHTAR = "gecmis_v1";
+const GECMIS_ANAHTAR = "gecmis_v2";
 const MAKS_GECMIS = 40;
+const DERIN_PAZAR = 40;  // bu kadar pazarı olan maçlarda çapraz analiz derin olur
 
-let py = null, pyYukleniyor = null, calisiyor = false, acikRapor = null;
-
-// ------------------------------------------------------------ yardımcılar
-function durum(yazi) {
-  $("durum").classList.toggle("gizli", !yazi);
-  $("durumYazi").textContent = yazi || "";
-}
-function hata(yazi) {
-  $("hata").classList.toggle("gizli", !yazi);
-  $("hata").textContent = yazi || "";
-}
-const bekle = (ms) => new Promise((r) => setTimeout(r, ms));
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const yuzde = (p) => (p == null ? "-" : "%" + Math.round(p * 100));
+const oran = (o) => (o == null ? "-" : Number(o).toFixed(2));
 const ciz = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
-
-function macNo(s) {
-  s = String(s || "").trim();
-  const m = s.match(/\/mac-detay\/\d+\/(\d+)/);
-  if (m) return m[1];
-  const t = s.match(/(?<!\d)\d{6,8}(?!\d)/g);
-  return t ? t[t.length - 1] : null;
-}
-
-function gecmisOku() {
-  try { return JSON.parse(localStorage.getItem(GECMIS_ANAHTAR)) || []; } catch (e) { return []; }
-}
-function gecmisYaz(g) {
-  while (g.length) {
-    try { localStorage.setItem(GECMIS_ANAHTAR, JSON.stringify(g)); return; }
-    catch (e) { g.pop(); }  // kota dolarsa en eskileri at
-  }
-  localStorage.removeItem(GECMIS_ANAHTAR);
-}
 function zamanYazi(t) {
-  const d = new Date(t);
-  const p = (n) => String(n).padStart(2, "0");
+  const d = new Date(t), p = (n) => String(n).padStart(2, "0");
   return `${p(d.getDate())}.${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
-
-// ------------------------------------------------------------ Python motoru
-async function motor() {
-  if (py) return py;
-  if (!pyYukleniyor) {
-    pyYukleniyor = (async () => {
-      durum("Analiz motoru açılıyor… (ilk seferde 20-40 sn)");
-      await ciz();
-      const p = await loadPyodide({ indexURL: KOK + "pyodide/" });
-      durum("Hesap kütüphaneleri yükleniyor (numpy, scipy)…");
-      await ciz();
-      await p.loadPackage(["numpy", "scipy"]);
-      const liste = await (await fetch(KOK + "py/liste.json")).json();
-      p.FS.mkdirTree("/app/iddaa_bot");
-      p.FS.mkdirTree("/veri");
-      for (const ad of liste) {
-        const metin = await (await fetch(KOK + "py/" + ad)).text();
-        p.FS.writeFile("/app/" + ad, metin);
-      }
-      const motorKod = await (await fetch(KOK + "motor.py")).text();
-      p.FS.writeFile("/app/motor.py", motorKod);
-      p.runPython("import sys; sys.path.insert(0, '/app'); import motor");
-      py = p;
-      return p;
-    })();
-    pyYukleniyor.catch(() => { pyYukleniyor = null; });
-  }
-  return pyYukleniyor;
+function bayrak(cc) {
+  if (!cc || !/^[A-Z]{2}$/.test(cc)) return "🏳️";
+  return String.fromCodePoint(...[...cc].map((c) => 0x1f1a5 + c.charCodeAt(0)));
+}
+function betikYukle(src) {
+  return new Promise((coz, red) => {
+    const s = document.createElement("script");
+    s.src = src; s.onload = coz; s.onerror = () => red(new Error(src + " yüklenemedi"));
+    document.head.appendChild(s);
+  });
 }
 
-async function indir(url, ad, zorunlu) {
+// ================================================================ veri
+const Bulten = { metin: null, zaman: 0, veri: null, config: null };
+
+async function indir(url, zorunlu, ad) {
   try {
     const r = await fetch(url + (url.includes("?") ? "&" : "?") + "_=" + Date.now(), { cache: "no-store" });
     if (!r.ok) throw new Error("HTTP " + r.status);
-    const metin = await r.text();
-    if (!metin || metin.length < 20) throw new Error("boş yanıt");
-    return metin;
+    const t = await r.text();
+    if (!t || t.length < 20) throw new Error("boş yanıt");
+    return t;
   } catch (e) {
-    if (zorunlu) throw new Error(ad + " indirilemedi: " + e.message + ". İnternet bağlantını kontrol et.");
+    if (zorunlu) throw new Error(ad + " alınamadı (" + e.message + "). İnternet bağlantını kontrol et.");
     return null;
   }
 }
 
-// ------------------------------------------------------------ analiz akışı
-async function analizEt(link) {
-  if (calisiyor) return;
-  link = (link || "").trim();
-  hata("");
-  if (!macNo(link)) { hata("Linkte maç numarası bulunamadı. nesine / iddaa.com / mackolik maç linki ya da 7 haneli maç no yapıştır."); return; }
-  calisiyor = true;
-  $("analizBtn").disabled = true;
-  $("tekrarBtn").disabled = true;
+async function bultenAl(tazeSn) {
+  if (Bulten.metin && Date.now() - Bulten.zaman < tazeSn * 1000) return Bulten.metin;
+  const t = await indir(URL_NESINE, true, "Nesine bülteni");
+  Bulten.metin = t;
+  Bulten.zaman = Date.now();
+  try { Bulten.veri = maclariCikar(JSON.parse(t)); } catch (e) { Bulten.veri = null; }
+  return t;
+}
+
+function maclariCikar(j) {
+  const sg = j.sg || {};
+  const ligler = {};
+  for (const l of sg.LA || []) ligler[l.LID] = l;
+  const simdi = Date.now();
+  const maclar = [];
+  for (const e of sg.EA || []) {
+    if (e.TYPE !== 1 || !e.MA || !e.MA.length) continue;
+    if (e.ESD && e.ESD < simdi) continue;
+    let ms = null, au = null, kg = null, mbs = null;
+    for (const m of e.MA) {
+      if (m.MST === 1 && !ms) { ms = m.OCA; mbs = m.MBS; }
+      else if (m.MST === 101 && m.SOV === 2.5) au = m.OCA;
+      else if (m.MST === 89 && !kg) kg = m.OCA;
+    }
+    const o = (arr, n) => { const x = (arr || []).find((k) => k.N === n); return x ? x.O : null; };
+    const lig = ligler[e.LC] || {};
+    maclar.push({
+      no: e.C, ev: e.HN, dep: e.AN, gun: e.D, gunAd: e.DAY, saat: e.T, esd: e.ESD || 0,
+      lig: lig.N || "Diğer", cc: lig.CC, so: lig.SO || 99999, pazar: e.MA.length, mbs,
+      ms: [o(ms, 1), o(ms, 2), o(ms, 3)], alt: o(au, 1), ust: o(au, 2), kgVar: o(kg, 1), kgYok: o(kg, 2),
+    });
+  }
+  maclar.sort((a, b) => a.esd - b.esd || a.so - b.so);
+  return maclar;
+}
+
+// ================================================================ analiz motoru
+// Önce arka plan iş parçacığı (Web Worker) denenir: arayüz hiç donmaz. Olmazsa ana iş parçacığında, yalnızca
+// analiz istenince kurulur (uygulamanın açılışı yine beklemez).
+const Motor = {
+  isci: null, mod: "isci", kurSoz: null, bekleyen: {}, sayac: 0, dinleyici: null, anaPy: null, hazir: false,
+  baslat() {
+    if (this.mod !== "isci") return Promise.reject(new Error("isci yok"));
+    if (this.kurSoz) return this.kurSoz;
+    this.kurSoz = new Promise((coz, red) => {
+      let w;
+      try { w = new Worker(KOK + "motor-isci.js"); } catch (e) { red(e); return; }
+      const zaman = setTimeout(() => red(new Error("motor zaman aşımı")), 240000);
+      w.onerror = (e) => {
+        clearTimeout(zaman);
+        red(new Error("isci: " + (e.message || "yüklenemedi")));
+        for (const k in this.bekleyen) { this.bekleyen[k].red(new Error("Analiz motoru durdu (bellek yetmemiş olabilir).")); delete this.bekleyen[k]; }
+      };
+      w.onmessage = (e) => {
+        const m = e.data;
+        if (m.tip === "hazir") { clearTimeout(zaman); this.isci = w; this.hazir = true; coz(); }
+        else if (m.tip === "asama") { this.dinleyici && this.dinleyici(m.asama); }
+        else if (m.id != null && this.bekleyen[m.id]) {
+          const b = this.bekleyen[m.id]; delete this.bekleyen[m.id];
+          m.tip === "sonuc" ? b.coz(m.sonuc) : b.red(new Error(m.yazi));
+        } else if (m.tip === "hata") { clearTimeout(zaman); red(new Error(m.yazi)); }
+      };
+      w.postMessage({ tip: "baslat", kok: KOK });
+    });
+    this.kurSoz.catch((e) => {
+      console.log("Arka plan motoru kullanılamadı, ana iş parçacığına geçiliyor: " + e.message);
+      this.mod = "ana"; this.kurSoz = null;
+    });
+    return this.kurSoz;
+  },
+  async analiz(link, veriler) {
+    if (this.mod === "isci") { try { await this.baslat(); } catch (e) { /* yedeğe geç */ } }
+    if (this.mod === "isci" && this.isci) {
+      const id = ++this.sayac;
+      return new Promise((coz, red) => {
+        this.bekleyen[id] = { coz, red };
+        this.isci.postMessage({ tip: "analiz", id, kok: KOK, link, veriler });
+      });
+    }
+    if (!this.anaPy) {
+      if (!window.loadPyodide) await betikYukle(KOK + "pyodide/pyodide.js");
+      await ciz();
+      this.anaPy = await motorKur(KOK, (a) => this.dinleyici && this.dinleyici(a));
+      this.hazir = true;
+    }
+    this.dinleyici && this.dinleyici("tarama");
+    await ciz();
+    return motorCalistir(this.anaPy, link, veriler);
+  },
+};
+
+// ================================================================ maç listesi
+const Liste = { gun: null, ara: "", derin: true };
+
+function macKart(m) {
+  const derin = m.pazar >= DERIN_PAZAR;
+  const ms = m.ms.map((o, i) => `<span><small>${["1", "X", "2"][i]}</small>${o ? oran(o) : "-"}</span>`).join("");
+  const alt = [];
+  if (m.alt && m.ust) alt.push(`A ${oran(m.alt)} Ü ${oran(m.ust)}`);
+  if (m.kgVar) alt.push(`KG ${oran(m.kgVar)}`);
+  return `<div class="mac" data-no="${m.no}">
+    ${derin ? `<span class="derin">${m.pazar} PAZAR</span>` : ""}
+    <div class="saat"><b>${esc(m.saat)}</b><small>MBS ${esc(m.mbs || "-")}</small></div>
+    <div class="takimlar"><div>${esc(m.ev)}</div><div>${esc(m.dep)}</div><small>${esc(alt.join(" · ") || m.pazar + " pazar")}</small></div>
+    <div class="oranlar">${ms}</div>
+  </div>`;
+}
+
+function gunEtiket(g, gunAd) {
+  const p = (n) => String(n).padStart(2, "0");
+  const fmt = (d) => `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`;
+  if (g === fmt(new Date())) return "Bugün";
+  if (g === fmt(new Date(Date.now() + 86400000))) return "Yarın";
+  return gunAd || g.slice(0, 5);
+}
+
+function listeCiz() {
+  const maclar = Bulten.veri;
+  if (!maclar) return;
+  const gunler = [];
+  const gunAd = {};
+  for (const m of maclar) if (!gunler.includes(m.gun)) { gunler.push(m.gun); gunAd[m.gun] = m.gunAd; }
+  if (!Liste.gun || !gunler.includes(Liste.gun)) Liste.gun = gunler[0];
+  $("gunler").innerHTML = gunler.map((g) => {
+    const sayi = maclar.filter((m) => m.gun === g && (!Liste.derin || m.pazar >= DERIN_PAZAR)).length;
+    return `<button class="gun ${g === Liste.gun ? "secili" : ""}" data-gun="${g}"><b>${esc(gunEtiket(g, gunAd[g]))}</b><small>${g.slice(0, 5)} · ${sayi} maç</small></button>`;
+  }).join("");
+  const ara = Liste.ara.toLocaleLowerCase("tr");
+  const secili = maclar.filter((m) => (ara ? true : m.gun === Liste.gun) && (!Liste.derin || m.pazar >= DERIN_PAZAR) &&
+    (!ara || (m.ev + " " + m.dep + " " + m.lig).toLocaleLowerCase("tr").includes(ara)));
+  // lig gruplarına ayır (ilk maçın saatine göre sıralı)
+  const gruplar = [];
+  const indeks = {};
+  for (const m of secili) {
+    const k = m.lig + "|" + (ara ? m.gun : "");
+    if (!(k in indeks)) { indeks[k] = gruplar.length; gruplar.push({ lig: m.lig, cc: m.cc, gun: ara ? m.gun : "", maclar: [] }); }
+    gruplar[indeks[k]].maclar.push(m);
+  }
+  $("maclar").innerHTML = gruplar.length ? gruplar.map((g) => `<div class="lig">
+      <div class="lig-baslik">${bayrak(g.cc)} ${esc(g.lig)}${g.gun ? " · " + esc(g.gun.slice(0, 5)) : ""}</div>
+      ${g.maclar.map(macKart).join("")}</div>`).join("")
+    : `<p class="bilgi">${ara ? "Aramaya uyan maç yok." : "Bu gün için maç yok."}${Liste.derin ? " “Sadece derin analizli maçlar” filtresini kapatarak bütün maçları görebilirsin." : ""}</p>`;
+  $("bultenDurum").textContent = `Nesine bülteni · ${maclar.length} futbol maçı · güncelleme ${zamanYazi(Bulten.zaman).slice(6)} · maça dokun, analiz başlasın`;
+}
+
+async function listeYukle(zorla) {
+  if (!Bulten.veri) $("maclar").innerHTML = '<div class="iskelet"></div>'.repeat(7);
+  $("bultenDurum").textContent = "Maçlar Nesine'den alınıyor…";
   try {
-    const motorSoz = motor();
-    durum("Oranlar indiriliyor (Nesine tam bülten + iddaa.com)…");
-    const [nesine, iddaa, config] = await Promise.all([
-      indir(URL_NESINE, "Nesine bülteni", false),
-      indir(URL_IDDAA, "iddaa.com bülteni", false),
-      indir(URL_CONFIG, "iddaa.com pazar tanımı", false),
-    ]);
-    if (!nesine && !iddaa) throw new Error("Oranlar indirilemedi (Nesine ve iddaa.com yanıt vermedi). İnternet bağlantını kontrol et.");
-    const p = await motorSoz;
-    durum("Bütün oranlar çapraz taranıyor (milyonlarca kombinasyon)… 20-90 sn");
-    await ciz();
-    const dosyalar = {};
-    const yaz = (url, ad, metin) => { if (metin) { p.FS.writeFile("/veri/" + ad, metin); dosyalar[url] = "/veri/" + ad; } };
-    yaz(URL_NESINE, "nesine.json", nesine || '{"sg":{"EA":[]}}');
-    yaz(URL_IDDAA, "iddaa.json", iddaa || '{"isSuccess":false,"data":{"events":[]}}');
-    yaz(URL_CONFIG, "config.json", config || '{"isSuccess":false,"data":{}}');
-    await ciz();
-    const t0 = performance.now();
-    const calistir = p.globals.get("motor").calistir;
-    const sonuc = JSON.parse(calistir(link, JSON.stringify(dosyalar)));
-    calistir.destroy && calistir.destroy();
-    for (const ad of ["nesine.json", "iddaa.json", "config.json"]) { try { p.FS.unlink("/veri/" + ad); } catch (e) {} }
-    if (sonuc.hata) throw new Error(sonuc.hata);
-    sonuc.zaman = Date.now();
-    sonuc.sure = Math.round((performance.now() - t0) / 1000);
-    sonuc.link = link;
-    const g = gecmisOku().filter((x) => String(x.no) !== String(sonuc.no));
-    g.unshift(sonuc);
-    gecmisYaz(g.slice(0, MAKS_GECMIS));
-    durum("");
-    gecmisCiz();
-    raporAc(sonuc, true);
+    await bultenAl(zorla ? 0 : 60);
+    listeCiz();
   } catch (e) {
-    durum("");
-    hata(e.message || String(e));
-    if (acikRapor) { raporKapat(); }
-  } finally {
-    calisiyor = false;
-    $("analizBtn").disabled = false;
-    $("tekrarBtn").disabled = false;
+    $("bultenDurum").textContent = e.message;
+    if (!Bulten.veri) $("maclar").innerHTML = `<p class="bilgi">Maç listesi alınamadı. İnternet bağlantını kontrol edip ↻ Yenile'ye bas.</p>`;
   }
 }
 
-// ------------------------------------------------------------ rapor görünümü
-function raporHtml(md) {
+// ================================================================ analiz akışı
+let calisiyor = false;
+function adim(ad) {
+  const sira = ["oran", "motor", "tarama"];
+  const i = sira.indexOf(ad);
+  document.querySelectorAll("#adimlar li").forEach((li) => {
+    const j = sira.indexOf(li.dataset.adim);
+    li.className = j < i ? "bitti" : j === i ? "aktif" : "";
+  });
+}
+
+async function analizEt(link, etiket) {
+  if (calisiyor) return;
+  calisiyor = true;
+  $("analizMac").textContent = etiket || "Maç analizi";
+  $("analizHata").classList.add("gizli");
+  $("analizKapat").classList.add("gizli");
+  $("analizPerde").classList.remove("gizli");
+  adim("oran");
+  Motor.dinleyici = (a) => { if (a === "tarama") adim("tarama"); else adim("motor"); };
+  try {
+    // oranlar her analizde siteden yeniden çekilir (en fazla 20 sn eski)
+    const [nesine, iddaa, config] = await Promise.all([
+      bultenAl(20).catch(() => null),
+      indir(URL_IDDAA, false),
+      Bulten.config ? Promise.resolve(Bulten.config) : indir(URL_CONFIG, false),
+    ]);
+    if (config) Bulten.config = config;
+    if (!nesine && !iddaa) throw new Error("Oranlar alınamadı (Nesine ve iddaa.com yanıt vermedi). İnternet bağlantını kontrol et.");
+    adim(Motor.hazir ? "tarama" : "motor");
+    await ciz();
+    const ham = await Motor.analiz(link, { nesine: nesine || '{"sg":{"EA":[]}}', iddaa, config });
+    const r = JSON.parse(ham);
+    if (r.hata) throw new Error(r.hata);
+    r.zaman = Date.now();
+    r.link = link;
+    const g = gecmisOku().filter((x) => String(x.no) !== String(r.no));
+    g.unshift(r);
+    gecmisYaz(g.slice(0, MAKS_GECMIS));
+    $("analizPerde").classList.add("gizli");
+    raporAc(r);
+    if (Bulten.veri) listeCiz();
+  } catch (e) {
+    $("analizHata").textContent = e.message || String(e);
+    $("analizHata").classList.remove("gizli");
+    $("analizKapat").classList.remove("gizli");
+    document.querySelectorAll("#adimlar li.aktif").forEach((li) => (li.className = ""));
+  } finally {
+    calisiyor = false;
+  }
+}
+
+// ================================================================ rapor
+function guc(p) {
+  if (p >= 0.6) return '<span class="guc g3">Güçlü</span>';
+  if (p >= 0.45) return '<span class="guc g2">Orta</span>';
+  return '<span class="guc g1">Riskli</span>';
+}
+function secimSatir(s) {
+  if (!s) return "";
+  return `<div class="secim"><b>${esc(s.ad)}</b>${s.oran ? `<span class="oran-rozet">${oran(s.oran)}</span>` : ""}<span class="yuzde">olasılık ${yuzde(s.p)}${s.adil ? ` · adil oran ${oran(s.adil)}` : ""}</span></div>`;
+}
+
+function ozetHtml(r) {
+  const o = r.ozet, m = o.mac, b = o.beklenen || {}, an = o.anomali || {};
+  const h = [];
+  const [gun, saat] = (m.tarih || "").split(" ");
+  h.push(`<div class="mac-kart">
+    <div class="tarih">${esc(gun || "")} · ${esc(saat || "")} · Maç no ${m.no}</div>
+    <div class="vs"><b>${esc(m.ev)}</b><div class="xg">${b.gol_ev != null ? `${b.gol_ev.toFixed(1)} - ${b.gol_dep.toFixed(1)}` : "vs"}<small>beklenen gol</small></div><b>${esc(m.dep)}</b></div>
+    <div class="alt">${b.korner_ev != null ? `Korner ${b.korner_ev} - ${b.korner_dep}` : ""}${b.kart_ev != null ? ` · Kart ${b.kart_ev} - ${b.kart_dep}` : ""}</div>
+  </div>`);
+  const t = an.tarama || {};
+  const top = (t.ikili || 0) + (t.uclu || 0) + (t.dortlu || 0);
+  h.push(`<div class="tarama-bandi">⚡ <b>${m.oran}</b> oran · <b>${m.pazar}</b> pazar · <b>${top >= 1e6 ? (top / 1e6).toFixed(1).replace(".", ",") + " milyon" : top.toLocaleString("tr")}</b> kombinasyon çapraz tarandı · oranlar ${zamanYazi(r.zaman)}</div>`);
+
+  h.push('<div class="bolum-bas">⭐ Beş tahmin</div>');
+  if (o.ms) {
+    const p = o.ms.olasilik, sec = o.ms.secim.ad;
+    const parca = (k, c) => `<div class="${c} ${k === sec ? "vurgu" : ""}" style="flex:${Math.max(p[k], 0.08)}">${k === "0" ? "X" : k} ${yuzde(p[k])}</div>`;
+    h.push(`<div class="tahmin"><div class="tahmin-ust"><span class="tahmin-ad">Maç sonucu</span>${guc(o.ms.secim.p)}</div>
+      ${secimSatir(o.ms.secim)}
+      <div class="ms-cubuk">${parca("1", "c1")}${parca("0", "c0")}${parca("2", "c2")}</div>
+      ${o.ms.guvenli ? `<div class="ek">Daha güvenli: <b>Çifte Şans ${esc(o.ms.guvenli.ad)}</b> @${oran(o.ms.guvenli.oran)} · ${yuzde(o.ms.guvenli.p)}</div>` : ""}</div>`);
+  }
+  if (o.iyms && o.iyms.liste.length) {
+    const [ilk, ...diger] = o.iyms.liste;
+    h.push(`<div class="tahmin"><div class="tahmin-ust"><span class="tahmin-ad">İlk yarı / Maç sonucu</span>${guc(ilk.p + 0.25)}</div>
+      ${secimSatir(ilk)}
+      <div class="cipler">${diger.map((x) => `<span class="cip">${esc(x.ad)} @${oran(x.oran)} · ${yuzde(x.p)}</span>`).join("")}</div>
+      ${o.iyms.iy ? `<div class="ek">Sadece ilk yarı: <b>${esc(o.iyms.iy.ad)}</b> @${oran(o.iyms.iy.oran)} · ${yuzde(o.iyms.iy.p)}</div>` : ""}</div>`);
+  }
+  if (o.au) {
+    const sec = o.au.secim;
+    h.push(`<div class="tahmin"><div class="tahmin-ust"><span class="tahmin-ad">Alt / Üst</span>${guc(sec.p)}</div>
+      ${secimSatir(sec)}
+      <div class="cubuklar">${o.au.cizgiler.filter((c) => c.cizgi >= 1.5).map((c) => `<div class="cubuk-satir ${c.cizgi === 2.5 ? "secili" : ""}"><span>${c.cizgi} Üst</span><div class="cubuk"><div style="width:${Math.round(c.ust * 100)}%"></div></div><span>${yuzde(c.ust)}</span></div>`).join("")}</div>
+      ${o.au.deger ? `<div class="ipucu">💎 Fiyatı en iyi barem: <b>${esc(o.au.deger.ad)}</b> @${oran(o.au.deger.oran)} · ${yuzde(o.au.deger.p)}</div>` : ""}</div>`);
+  }
+  if (o.kg) {
+    h.push(`<div class="tahmin"><div class="tahmin-ust"><span class="tahmin-ad">Karşılıklı gol</span>${guc(o.kg.secim.p)}</div>
+      ${secimSatir(o.kg.secim)}
+      <div class="cubuklar"><div class="cubuk-satir"><span>KG Var</span><div class="cubuk"><div style="width:${Math.round(o.kg.p_var * 100)}%"></div></div><span>${yuzde(o.kg.p_var)}</span></div></div></div>`);
+  }
+  if (o.skor) {
+    const s = o.skor;
+    h.push(`<div class="tahmin"><div class="tahmin-ust"><span class="tahmin-ad">Skor tahmini</span><span class="yuzde">${esc(s.aciklama)}</span></div>
+      <div class="skor-buyuk">${esc(s.tahmin)}</div>
+      <div class="yuzde">olasılık ${yuzde(s.p)}${s.oran ? ` · oran ${oran(s.oran)}` : ""}</div>
+      <div class="skor-liste">${s.liste.map((x) => `<div><b>${esc(x.skor)}</b>${yuzde(x.p)} · ${oran(x.oran)}${x.en_iyi ? `<div class="iyi">en iyi ${oran(x.en_iyi)}</div>` : ""}</div>`).join("")}</div>
+      ${s.liste.filter((x) => x.en_iyi).slice(0, 2).map((x) => `<div class="ipucu">💡 ${esc(x.skor)} için skor pazarı ${oran(x.oran)}, ama <b>${oran(x.en_iyi)}</b> veren yer: ${esc(x.en_iyi_yer)}</div>`).join("")}</div>`);
+  }
+
+  h.push('<div class="bolum-bas">🚨 Yakalanan anomaliler</div>');
+  h.push(`<div class="ozet-kutular">
+    <div><b>${an.mantik_sayisi || 0}</b><small>mantık hatası</small></div>
+    <div><b>${an.arbitraj_sayisi || 0}</b><small>arbitraj</small></div></div>`);
+  for (const x of an.ayni || []) {
+    h.push(`<div class="anomali"><div class="a-ust">Aynı olay · farklı fiyat · fark %${Math.round(x.fark * 100)}</div>
+      <div class="a-ana">${esc(x.fiyatlar[0].ad)} (olasılık ${yuzde(x.p)})</div>
+      <div class="fiyatlar">${x.fiyatlar.map((f) => `<div><span>${esc(f.pazar)} → ${esc(f.ad)}</span><b>${oran(f.oran)}</b></div>`).join("")}</div></div>`);
+  }
+  for (const s of an.deger || []) {
+    h.push(`<div class="anomali deger"><div class="a-ust">Cömert fiyat · değer tarafı</div>
+      <div class="a-ana">${esc(s.ad)} <span class="oran-rozet">${oran(s.oran)}</span></div>
+      <div class="a-alt">${esc(s.pazar)} · olasılık ${yuzde(s.p)} · adil oran ${oran(s.adil)} · sitenin ortalama fiyatından <b>%${Math.round(s.goreli * 100)}</b> daha iyi</div></div>`);
+  }
+  for (const s of an.surpriz || []) {
+    h.push(`<div class="anomali surpriz"><div class="a-ust">Sürpriz · yüksek oranlı</div>
+      <div class="a-ana">${esc(s.ad)} <span class="oran-rozet">${oran(s.oran)}</span></div>
+      <div class="a-alt">${esc(s.pazar)} · olasılık ${yuzde(s.p)} · adil oran ${oran(s.adil)} · sitenin ortalama fiyatından <b>%${Math.round(s.goreli * 100)}</b> daha iyi</div></div>`);
+  }
+  for (const x of an.mantik || []) {
+    h.push(`<div class="anomali"><div class="a-ust">Mantık hatası</div><div class="a-alt">${esc(x)}</div></div>`);
+  }
+  return h.join("");
+}
+
+function mdHtml(md) {
   const kap = document.createElement("div");
+  kap.className = "md";
   kap.innerHTML = marked.parse(md, { gfm: true });
-  // tabloları yatay kaydırılabilir yap
   kap.querySelectorAll("table").forEach((t) => {
     const d = document.createElement("div");
     d.className = "tablo";
     t.parentNode.insertBefore(d, t);
     d.appendChild(t);
   });
-  // her "##" bölümünü açılır-kapanır kutuya al; Beş tahmin ve anomaliler açık
-  const cocuklar = Array.from(kap.childNodes);
-  const sonuc = document.createElement("div");
-  let kutu = null;
-  for (const c of cocuklar) {
-    if (c.nodeType === 1 && c.tagName === "H2") {
-      kutu = document.createElement("details");
-      kutu.className = "bolum-kutu";
-      const yazi = c.textContent;
-      if (/Beş tahmin/.test(yazi)) kutu.classList.add("yildiz");
-      if (/Beş tahmin|^2\. Anomaliler|^7\. Tahminler/.test(yazi)) kutu.open = true;
-      const ozet = document.createElement("summary");
-      ozet.appendChild(c);
-      kutu.appendChild(ozet);
-      sonuc.appendChild(kutu);
-    } else if (kutu) {
-      kutu.appendChild(c);
-    } else {
-      sonuc.appendChild(c);
-    }
-  }
-  return sonuc;
+  return kap;
 }
 
-function raporAc(r, yeni) {
+let acikRapor = null, oncekiEkran = "ekranMaclar";
+function raporAc(r) {
   acikRapor = r;
   const el = $("rapor");
-  el.innerHTML = "";
-  el.appendChild(raporHtml(r.md));
-  $("raporZaman").textContent = "Oranlar: " + zamanYazi(r.zaman) + (r.sure ? ` · ${r.sure} sn` : "");
-  $("baslik").textContent = r.baslik || "Rapor";
-  $("ana").classList.add("gizli");
-  $("raporEkrani").classList.remove("gizli");
-  $("geriBtn").classList.remove("gizli");
-  $("paylasBtn").classList.toggle("gizli", !window.Native);
+  el.innerHTML = r.ozet ? ozetHtml(r) : "";
+  const d = document.createElement("details");
+  d.className = "detay";
+  if (!r.ozet) d.open = true;
+  d.innerHTML = "<summary>📄 Detaylı rapor (bütün tablolar)</summary>";
+  d.appendChild(mdHtml(r.md));
+  el.appendChild(d);
+  const u = document.createElement("div");
+  u.className = "uyari";
+  u.textContent = "Tahminler sitenin kendi oranlarından türetilir; sakatlık, kadro gibi oranlara yansımamış bilgiyi bilmez. Anomali, sitenin kendi içinde tutarsız olduğu yerdir, kesin sonuç değildir. Bahis risk içerir; 18 yaş altı oynayamaz.";
+  el.appendChild(u);
+  $("raporBaslik").textContent = r.baslik || "Rapor";
+  const acik = document.querySelector(".ekran:not(.gizli)");
+  if (acik && acik.id !== "ekranRapor") oncekiEkran = acik.id;
+  ekranGoster("ekranRapor");
   window.scrollTo(0, 0);
-  if (!yeni || history.state !== "rapor") history.pushState("rapor", "");
 }
-
 function raporKapat() {
   acikRapor = null;
-  $("raporEkrani").classList.add("gizli");
-  $("ana").classList.remove("gizli");
-  $("geriBtn").classList.add("gizli");
-  $("paylasBtn").classList.add("gizli");
-  $("baslik").textContent = "İddaa Anomali";
+  ekranGoster(oncekiEkran);
 }
 
+function paylasMetni(r) {
+  const o = r.ozet;
+  if (!o) return `${r.baslik} (${r.tarih})`;
+  const s = [`⚽ ${o.mac.ev} - ${o.mac.dep} (${o.mac.tarih})`, "🔍 İddaa Anomali tahmini"];
+  if (o.ms) s.push(`MS: ${o.ms.secim.ad} @${oran(o.ms.secim.oran)} (${yuzde(o.ms.secim.p)})`);
+  if (o.iyms && o.iyms.liste[0]) s.push(`İY/MS: ${o.iyms.liste[0].ad} @${oran(o.iyms.liste[0].oran)}`);
+  if (o.au) s.push(`Alt/Üst: ${o.au.secim.ad} @${oran(o.au.secim.oran)} (${yuzde(o.au.secim.p)})`);
+  if (o.kg) s.push(`KG: ${o.kg.secim.ad} @${oran(o.kg.secim.oran)} (${yuzde(o.kg.secim.p)})`);
+  if (o.skor) s.push(`Skor: ${o.skor.tahmin}`);
+  const t = o.anomali && o.anomali.tarama;
+  if (t) s.push(`⚡ ${((t.ikili + t.uclu + t.dortlu) / 1e6).toFixed(1)} milyon kombinasyon tarandı`);
+  return s.join("\n");
+}
+
+// ================================================================ geçmiş
+function gecmisOku() {
+  try { return JSON.parse(localStorage.getItem(GECMIS_ANAHTAR)) || []; } catch (e) { return []; }
+}
+function gecmisYaz(g) {
+  while (g.length) {
+    try { localStorage.setItem(GECMIS_ANAHTAR, JSON.stringify(g)); return; } catch (e) { g.pop(); }
+  }
+  localStorage.removeItem(GECMIS_ANAHTAR);
+}
 function gecmisCiz() {
   const g = gecmisOku();
-  const ul = $("gecmis");
-  ul.innerHTML = "";
   $("gecmisBos").classList.toggle("gizli", g.length > 0);
-  g.forEach((r, i) => {
-    const li = document.createElement("li");
-    const m = document.createElement("div");
-    m.className = "g-metin";
-    const b = document.createElement("b");
-    b.textContent = r.baslik;
-    const s = document.createElement("small");
-    const ozet = (r.md.match(/\*\*Özet tahmin:\*\*(.*)/) || [, ""])[1].replace(/\*\*/g, "").trim();
-    s.textContent = `${r.tarih || ""} · analiz ${zamanYazi(r.zaman)}` + (ozet ? "\n" + ozet : "");
-    s.style.whiteSpace = "pre-line";
-    m.append(b, s);
-    const sil = document.createElement("button");
-    sil.className = "sil";
-    sil.textContent = "×";
-    sil.setAttribute("aria-label", "Sil");
-    sil.onclick = (e) => {
-      e.stopPropagation();
-      const g2 = gecmisOku();
-      g2.splice(i, 1);
-      gecmisYaz(g2);
-      gecmisCiz();
-    };
-    li.append(m, sil);
-    li.onclick = () => raporAc(r, false);
-    ul.appendChild(li);
-  });
+  $("gecmis").innerHTML = g.map((r, i) => {
+    const o = r.ozet || {};
+    const cip = [];
+    if (o.ms) cip.push(`MS ${o.ms.secim.ad}`);
+    if (o.au) cip.push(o.au.secim.ad);
+    if (o.kg) cip.push(o.kg.secim.ad);
+    if (o.skor) cip.push(`Skor ${o.skor.tahmin}`);
+    return `<li data-i="${i}"><div class="g-metin"><b>${esc(r.baslik)}</b><small>${esc(r.tarih || "")} · analiz ${zamanYazi(r.zaman)}</small>
+      <div class="g-cipler">${cip.map((c, j) => `<span class="cip ${j === 0 ? "yesil" : ""}">${esc(c)}</span>`).join("")}</div></div>
+      <button class="sil" data-sil="${i}" aria-label="Sil">×</button></li>`;
+  }).join("");
 }
 
-// ------------------------------------------------------------ olaylar
+// ================================================================ ekranlar ve olaylar
+function ekranGoster(id) {
+  document.querySelectorAll(".ekran").forEach((e) => e.classList.toggle("gizli", e.id !== id));
+  $("altMenu").classList.toggle("gizli", id === "ekranRapor");
+  document.querySelectorAll("#altMenu button").forEach((b) => b.classList.toggle("secili", b.dataset.ekran === id));
+  if (id === "ekranGecmis") gecmisCiz();
+}
+
 window.geri = function () {
-  if (acikRapor) { history.back(); return true; }
-  return false;
+  if (!$("analizPerde").classList.contains("gizli")) {
+    if (!calisiyor) $("analizPerde").classList.add("gizli");
+    return true;
+  }
+  if (!$("linkPencere").classList.contains("gizli")) { $("linkPencere").classList.add("gizli"); return true; }
+  if (acikRapor) { raporKapat(); return true; }
+  if (!$("ekranMaclar").classList.contains("gizli")) return false;
+  ekranGoster("ekranMaclar");
+  return true;
 };
-window.addEventListener("popstate", () => { if (acikRapor) raporKapat(); });
 
 window.disaridanLink = function (l) {
-  if (acikRapor) { history.back(); }
-  $("link").value = l;
-  analizEt(l);
+  $("linkPencere").classList.add("gizli");
+  analizEt(l, "Link analizi");
 };
 
-$("analizBtn").onclick = () => analizEt($("link").value);
-$("link").addEventListener("keydown", (e) => { if (e.key === "Enter") analizEt($("link").value); });
+document.querySelectorAll("#altMenu button").forEach((b) => (b.onclick = () => ekranGoster(b.dataset.ekran)));
+$("maclar").addEventListener("click", (e) => {
+  const k = e.target.closest(".mac");
+  if (!k) return;
+  const m = (Bulten.veri || []).find((x) => String(x.no) === k.dataset.no);
+  analizEt(k.dataset.no, m ? `${m.ev} - ${m.dep}` : "");
+});
+$("gunler").addEventListener("click", (e) => {
+  const b = e.target.closest(".gun");
+  if (!b) return;
+  Liste.gun = b.dataset.gun;
+  Liste.ara = ""; $("ara").value = "";
+  listeCiz();
+  window.scrollTo({ top: 0 });
+});
+$("ara").addEventListener("input", () => { Liste.ara = $("ara").value.trim(); listeCiz(); });
+$("sadeceDerin").addEventListener("change", () => { Liste.derin = $("sadeceDerin").checked; listeCiz(); });
+$("yenile").onclick = () => listeYukle(true);
+$("gecmis").addEventListener("click", (e) => {
+  const sil = e.target.closest("[data-sil]");
+  if (sil) {
+    const g = gecmisOku(); g.splice(+sil.dataset.sil, 1); gecmisYaz(g); gecmisCiz();
+    return;
+  }
+  const li = e.target.closest("li");
+  if (li) raporAc(gecmisOku()[+li.dataset.i]);
+});
+$("raporGeri").onclick = () => raporKapat();
+$("raporPaylas").onclick = () => {
+  if (!acikRapor) return;
+  const t = paylasMetni(acikRapor);
+  if (window.Native) window.Native.paylas(t);
+  else if (navigator.share) navigator.share({ text: t }).catch(() => {});
+};
+$("linkAc").onclick = () => { $("linkHata").classList.add("gizli"); $("linkPencere").classList.remove("gizli"); setTimeout(() => $("link").focus(), 50); };
+$("linkKapat").onclick = () => $("linkPencere").classList.add("gizli");
+$("linkPencere").addEventListener("click", (e) => { if (e.target.id === "linkPencere") $("linkPencere").classList.add("gizli"); });
 $("yapistir").onclick = async () => {
   let t = "";
   try { t = window.Native ? window.Native.pano() : await navigator.clipboard.readText(); } catch (e) {}
-  if (t) { $("link").value = t.trim(); } else { $("link").focus(); }
+  if (t) $("link").value = t.trim(); else $("link").focus();
 };
-$("geriBtn").onclick = () => window.geri();
-$("tekrarBtn").onclick = () => { if (acikRapor) { const l = acikRapor.link || String(acikRapor.no); history.back(); $("link").value = l; analizEt(l); } };
-$("paylasBtn").onclick = () => {
-  if (!acikRapor || !window.Native) return;
-  const bes = (acikRapor.md.split("## ⭐ Beş tahmin")[1] || "").split("\n## ")[0].replace(/\*\*/g, "");
-  window.Native.paylas(`${acikRapor.baslik} (${acikRapor.tarih})\n${bes.trim()}`);
-};
+function linkGonder() {
+  const l = $("link").value.trim();
+  if (!/\d{6,8}/.test(l)) {
+    $("linkHata").textContent = "Linkte maç numarası bulunamadı.";
+    $("linkHata").classList.remove("gizli");
+    return;
+  }
+  $("linkPencere").classList.add("gizli");
+  analizEt(l, "Link analizi");
+}
+$("linkAnaliz").onclick = linkGonder;
+$("link").addEventListener("keydown", (e) => { if (e.key === "Enter") linkGonder(); });
+$("analizKapat").onclick = () => $("analizPerde").classList.add("gizli");
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && Date.now() - Bulten.zaman > 120000 && !calisiyor) listeYukle(false);
+});
 
-gecmisCiz();
-const ilk = new URLSearchParams(location.search).get("link");
-if (ilk) { $("link").value = ilk; analizEt(ilk); }
-else { setTimeout(() => motor().then(() => { if (!calisiyor) durum(""); }).catch(() => { if (!calisiyor) durum(""); }), 400); }  // motoru arka planda ısıt
+// ---------------------------------------------------------------- açılış
+listeYukle(false);
+const ilkLink = new URLSearchParams(location.search).get("link");
+if (ilkLink) analizEt(ilkLink, "Link analizi");
+setTimeout(() => Motor.baslat().catch(() => {}), 1200);  // motor arka planda ısınır, arayüzü bekletmez

@@ -3,47 +3,95 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0f14">
 <title>İddaa Anomali</title>
 <link rel="stylesheet" href="stil.css">
 </head>
 <body>
-<header>
-  <button id="geriBtn" class="ikon gizli" aria-label="Geri">‹</button>
-  <h1 id="baslik">İddaa Anomali</h1>
-  <button id="paylasBtn" class="ikon gizli" aria-label="Paylaş">⇪</button>
-</header>
 
-<main id="ana">
-  <section class="kart">
-    <label for="link">Maç linki</label>
+<!-- ================= MAÇLAR ================= -->
+<section id="ekranMaclar" class="ekran">
+  <div class="hero">
+    <div class="hero-ust">
+      <img src="ikon.png" class="logo" alt="">
+      <div>
+        <div class="marka">İddaa <span>Anomali</span></div>
+        <div class="slogan">Oranlardaki gizli hataları yakala</div>
+      </div>
+      <button id="linkAc" class="yuvarlak" aria-label="Link ile analiz">🔗</button>
+    </div>
+    <div class="hero-rozetler">
+      <span>⚡ 47 milyon kombinasyon</span><span>🎯 5 tahmin</span><span>📊 100+ pazar</span>
+    </div>
+    <div class="arama">
+      <span>🔍</span>
+      <input id="ara" type="search" placeholder="Takım ya da lig ara" autocomplete="off">
+    </div>
+  </div>
+  <div id="gunler" class="gunler"></div>
+  <div class="filtre">
+    <label class="anahtar"><input type="checkbox" id="sadeceDerin" checked><span></span> Sadece derin analizli maçlar</label>
+    <button id="yenile" class="metin-btn">↻ Yenile</button>
+  </div>
+  <div id="bultenDurum" class="bilgi"></div>
+  <div id="maclar"></div>
+</section>
+
+<!-- ================= GEÇMİŞ ================= -->
+<section id="ekranGecmis" class="ekran gizli">
+  <div class="sayfa-baslik">Son analizler</div>
+  <ul id="gecmis" class="gecmis"></ul>
+  <p id="gecmisBos" class="bilgi">Henüz analiz yok. Maçlar sekmesinden bir maça dokun.</p>
+</section>
+
+<!-- ================= RAPOR ================= -->
+<section id="ekranRapor" class="ekran gizli">
+  <div class="ust-cubuk">
+    <button id="raporGeri" class="yuvarlak" aria-label="Geri">←</button>
+    <div class="ust-baslik" id="raporBaslik"></div>
+    <button id="raporPaylas" class="yuvarlak" aria-label="Paylaş">⇪</button>
+  </div>
+  <div id="rapor"></div>
+</section>
+
+<!-- ================= ALT MENÜ ================= -->
+<nav id="altMenu" class="alt-menu">
+  <button data-ekran="ekranMaclar" class="secili"><span>⚽</span>Maçlar</button>
+  <button data-ekran="ekranGecmis"><span>🕘</span>Geçmiş</button>
+</nav>
+
+<!-- ================= LİNK PENCERESİ ================= -->
+<div id="linkPencere" class="perde gizli">
+  <div class="pencere">
+    <div class="pencere-baslik">Link ile analiz</div>
+    <p class="bilgi">nesine, iddaa.com ya da mackolik maç linkini veya maç numarasını yapıştır.</p>
     <div class="satir">
-      <input id="link" type="text" inputmode="url" autocomplete="off" placeholder="nesine / iddaa.com / mackolik linki ya da maç no">
+      <input id="link" type="text" inputmode="url" autocomplete="off" placeholder="https://www.nesine.com/iddaa/detail/…">
       <button id="yapistir" class="ikincil">Yapıştır</button>
     </div>
-    <button id="analizBtn" class="ana-btn">Analiz et</button>
-    <div id="durum" class="durum gizli"><div class="donen"></div><span id="durumYazi"></span></div>
-    <div id="hata" class="hata gizli"></div>
-    <p class="not">Bütün oranlar birbiriyle ikili, üçlü ve dörtlü kombinasyonlarla çapraz taranır; en üstte
-      <b>Beş tahmin</b> (MS, İY/MS, Alt/Üst, KG, Skor), altında anomaliler.</p>
-  </section>
-
-  <section>
-    <h2 class="bolum">Son analizler</h2>
-    <ul id="gecmis" class="gecmis"></ul>
-    <p id="gecmisBos" class="not">Henüz analiz yok.</p>
-  </section>
-</main>
-
-<main id="raporEkrani" class="gizli">
-  <div class="arac">
-    <span id="raporZaman" class="not"></span>
-    <button id="tekrarBtn" class="ikincil">Güncel oranlarla tekrar</button>
+    <div id="linkHata" class="hata gizli"></div>
+    <button id="linkAnaliz" class="ana-btn">Analiz et</button>
+    <button id="linkKapat" class="metin-btn tam">Vazgeç</button>
   </div>
-  <article id="rapor"></article>
-</main>
+</div>
+
+<!-- ================= ANALİZ EKRANI ================= -->
+<div id="analizPerde" class="perde koyu gizli">
+  <div class="analiz-kutu">
+    <div class="radar"><div class="tarayici"></div><i></i><i></i><i></i></div>
+    <div id="analizMac" class="analiz-mac"></div>
+    <ol id="adimlar" class="adimlar">
+      <li data-adim="oran">Güncel oranlar siteden çekiliyor</li>
+      <li data-adim="motor">Analiz motoru hazırlanıyor</li>
+      <li data-adim="tarama">Bütün oranlar birbiriyle çapraz taranıyor</li>
+    </ol>
+    <div id="analizHata" class="hata gizli"></div>
+    <button id="analizKapat" class="metin-btn gizli">Kapat</button>
+  </div>
+</div>
 
 <script src="marked.umd.js"></script>
-<script src="pyodide/pyodide.js"></script>
+<script src="motor-ortak.js"></script>
 <script src="uygulama.js"></script>
 </body>
 </html>

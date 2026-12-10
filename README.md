@@ -8,7 +8,10 @@ birbiriyle çapraz karşılaştırır, tutarsızlıkları (anomalileri) bulur ve
 ## Android uygulaması (APK)
 **İndir:** https://github.com/glorks111/iddaa/releases/download/apk/iddaa-anomali.apk
 
-Linki yapıştır → **Analiz et**. Analiz motoru (bu depodaki Python kodu) telefonun içinde Pyodide ile çalışır; internet
+Ana ekranda Nesine bülteninden günün maçları (lig, saat, MBS, 1-X-2 / 2.5 Alt-Üst / KG oranları siteyle birebir)
+listelenir; maça dokununca o anki oranlar yeniden çekilip analiz başlar. Link ile analiz için sağ üstteki 🔗.
+Rapor ekranı: beklenen gol/korner, görsel **Beş tahmin** kartları, yakalanan anomaliler (aynı olay farklı fiyat,
+cömert fiyatlar, sürprizler, mantık hataları), en altta bütün tablolarla detaylı rapor. Analiz motoru (bu depodaki Python kodu) telefonun içinde Pyodide ile çalışır; internet
 yalnızca oranları (Nesine tam bülten + iddaa.com) indirmek için kullanılır. Nesine / iddaa.com uygulamasından
 **Paylaş → İddaa Anomali** ile de link gönderilebilir. Son 40 analiz telefonda saklanır.
 - Kaynak: `app/` (WebView kabuğu `app/src`, arayüz `app/assets`), derleme `app/build.sh` (gradle'sız:
