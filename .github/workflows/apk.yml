@@ -1,14 +1,18 @@
 name: APK
 
-# Uygulama ya da analiz motoru değişince APK derlenir ve "apk" sürümüne yüklenir:
-# https://github.com/glorks111/iddaa/releases/download/apk/iddaa-anomali.apk
+# Uygulama ya da analiz motoru değişince derlenir:
+#  - GitHub sürümü APK -> https://github.com/glorks111/iddaa/releases/download/apk/iddaa-anomali.apk
+#  - Google Play için AAB -> aynı sürümde iddaa-anomali-play.aab
 on:
   push:
     branches: [main]
     paths:
       - "app/**"
       - "iddaa_bot/**"
-      - "tools/ikon.py"
+      - "data/gecmis.json.gz"
+      - "build.gradle"
+      - "settings.gradle"
+      - "gradle.properties"
       - ".github/workflows/apk.yml"
   workflow_dispatch:
 
@@ -22,7 +26,14 @@ concurrency:
 jobs:
   apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
+    env:
+      # Sahip kodunun yalnızca SHA-256 özeti (kodun kendisi repoda yok); yalnızca GitHub APK'sına girer.
+      SAHIP_KODU_OZETI: "dedff6dd9f63806dd30437a619decbbfc29f736dd68afe7a3bdb673ce7212f29"
+      # İsteğe bağlı depo değişkenleri (Settings > Secrets and variables > Actions > Variables):
+      ADMOB_UYGULAMA: ${{ vars.ADMOB_UYGULAMA }}
+      ADMOB_ODULLU: ${{ vars.ADMOB_ODULLU }}
+      PLAY_ORTAK_ANAHTAR: ${{ vars.PLAY_ORTAK_ANAHTAR }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,11 +44,15 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+
       - name: Android SDK parçaları
         run: |
           SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           [ -x "$SM" ] || SM="$(ls -d $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager | head -1)"
-          yes | "$SM" "build-tools;35.0.0" "platforms;android-34" > /dev/null
+          yes | "$SM" "platforms;android-36" "build-tools;35.0.0" > /dev/null
 
       - name: Pyodide önbelleği
         uses: actions/cache@v4
@@ -45,22 +60,39 @@ jobs:
           path: app/.indirilen
           key: pyodide-0.27.2
 
-      # İmza anahtarı repoda değil, Actions önbelleğinde durur (aynı anahtar = uygulama üstüne güncellenir).
-      - name: İmza anahtarı
-        id: ks
+      # GitHub APK'sının imza anahtarı Actions önbelleğinde durur (aynı anahtar = telefonda üstüne güncellenir).
+      - name: İmza anahtarı (GitHub APK)
         uses: actions/cache@v4
         with:
           path: app/debug.keystore
           key: imza-anahtari-v1
 
-      - name: Derle
-        run: ./app/build.sh
+      - name: Hazırla
+        run: ./app/hazirla.sh
+
+      - name: Derle (GitHub APK)
+        run: VERSION_CODE=$(git rev-list --count HEAD) gradle --no-daemon -q :app:assembleGithubRelease
+
+      # Play yükleme anahtarı: YUKLEME_ANAHTARI (base64 keystore), YUKLEME_SIFRE, YUKLEME_ALIAS sırları varsa onunla imzalanır.
+      # Yoksa AAB de önbellekteki anahtarla imzalanır (önbellek 7 gün kullanılmazsa silinir: Play için sırra taşıyın).
+      - name: Derle (Google Play AAB)
+        env:
+          YUKLEME_ANAHTARI: ${{ secrets.YUKLEME_ANAHTARI }}
+          YUKLEME_SIFRE: ${{ secrets.YUKLEME_SIFRE }}
+          YUKLEME_ALIAS: ${{ secrets.YUKLEME_ALIAS }}
+        run: |
+          if [ -n "$YUKLEME_ANAHTARI" ]; then
+            echo "$YUKLEME_ANAHTARI" | base64 -d > "$RUNNER_TEMP/yukleme.keystore"
+            export KEYSTORE="$RUNNER_TEMP/yukleme.keystore" KS_PASS="$YUKLEME_SIFRE" KS_ALIAS="${YUKLEME_ALIAS:-upload}"
+          fi
+          VERSION_CODE=$(git rev-list --count HEAD) gradle --no-daemon -q :app:bundleMarketRelease
 
       - name: Sürüme yükle
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/iddaa-anomali.apk iddaa-anomali.apk
+          cp app/build/outputs/apk/github/release/app-github-release.apk iddaa-anomali.apk
+          cp app/build/outputs/bundle/marketRelease/app-market-release.aab iddaa-anomali-play.aab
           gh release delete apk --yes --cleanup-tag 2>/dev/null || true
-          gh release create apk iddaa-anomali.apk --target "$GITHUB_SHA" --title "İddaa Anomali APK" \
-            --notes "Son derleme: ${GITHUB_SHA::7} ($(date -u '+%d.%m.%Y %H:%M') UTC). İndir: iddaa-anomali.apk"
+          gh release create apk iddaa-anomali.apk iddaa-anomali-play.aab --target "$GITHUB_SHA" --title "İddaa Anomali APK" \
+            --notes "Son derleme: ${GITHUB_SHA::7} ($(date -u '+%d.%m.%Y %H:%M') UTC). Telefona: iddaa-anomali.apk · Google Play Console'a: iddaa-anomali-play.aab"

@@ -10,7 +10,8 @@ async function motorKur(kok, ilerleme) {
   p.FS.mkdirTree("/veri");
   for (const ad of liste) {
     const r = await fetch(kok + "py/" + ad);
-    p.FS.writeFile("/app/" + ad, ad.endsWith(".gz") ? new Uint8Array(await r.arrayBuffer()) : await r.text());
+    const ikili = ad.endsWith(".gz") || ad.endsWith(".bin");
+    p.FS.writeFile("/app/" + ad.replace(/\.bin$/, ".json.gz"), ikili ? new Uint8Array(await r.arrayBuffer()) : await r.text());
   }
   p.FS.writeFile("/app/motor.py", await (await fetch(kok + "motor.py")).text());
   p.runPython("import sys; sys.path.insert(0, '/app'); import motor");

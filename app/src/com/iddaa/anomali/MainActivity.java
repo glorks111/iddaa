@@ -7,8 +7,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
+import android.view.WindowInsets;
+import android.widget.FrameLayout;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -35,12 +38,34 @@ public class MainActivity extends Activity {
     static final String HOST = "appassets.androidplatform.net";
     static final String UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36";
     WebView w;
+    Hak hak;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().setStatusBarColor(Color.parseColor("#0f1418"));
-        getWindow().setNavigationBarColor(Color.parseColor("#0f1418"));
+        int zemin = Color.parseColor("#0f1418");
+        // Android 15+ uygulamayı kenardan kenara çizer: sistem çubukları ve klavye kadar iç boşluk bırakılır
+        FrameLayout kok = new FrameLayout(this);
+        kok.setBackgroundColor(zemin);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+        } else {
+            kok.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        kok.setOnApplyWindowInsetsListener((v, ins) -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets i = ins.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime()
+                        | WindowInsets.Type.displayCutout());
+                v.setPadding(i.left, i.top, i.right, i.bottom);
+                return WindowInsets.CONSUMED;
+            }
+            v.setPadding(ins.getSystemWindowInsetLeft(), ins.getSystemWindowInsetTop(),
+                    ins.getSystemWindowInsetRight(), ins.getSystemWindowInsetBottom());
+            return ins.consumeSystemWindowInsets();
+        });
         w = new WebView(this);
         w.setBackgroundColor(Color.parseColor("#0f1418"));
         WebSettings s = w.getSettings();
@@ -50,6 +75,8 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(false);
         s.setMediaPlaybackRequiresUserGesture(true);
         w.addJavascriptInterface(new Kopru(this), "Native");
+        hak = new Hak(this);
+        w.addJavascriptInterface(hak, "Hak");
         w.setWebChromeClient(new WebChromeClient());
         w.setWebViewClient(new WebViewClient() {
             @Override
@@ -71,9 +98,16 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
-        setContentView(w);
+        kok.addView(w, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(kok);
         String link = linkAl(getIntent());
         w.loadUrl("https://" + HOST + "/index.html" + (link == null ? "" : "?link=" + Uri.encode(link)));
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (hak != null) hak.yenile();
     }
 
     @Override

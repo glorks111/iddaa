@@ -1,0 +1,95 @@
+// Uygulama: WebView kabuğu + assets içinde Pyodide analiz motoru + günlük hak / ödüllü reklam / Premium abonelik.
+// Önce ./app/hazirla.sh (Pyodide ve Python dosyalarını app/uretilen/ altına koyar), sonra:
+//   gradle :app:assembleGithubRelease   -> GitHub sürümündeki APK
+//   gradle :app:bundleMarketRelease     -> Google Play'e yüklenecek AAB
+plugins {
+    id "com.android.application"
+}
+
+def ortam = { String ad, String varsayilan -> System.getenv(ad) ?: (project.findProperty(ad) ?: varsayilan) }
+def surumKodu = ortam("VERSION_CODE", "1") as int
+
+android {
+    namespace "com.iddaa.anomali"
+    compileSdk 36
+
+    defaultConfig {
+        applicationId ortam("UYGULAMA_KIMLIGI", "com.iddaa.anomali")
+        minSdk 24
+        targetSdk 36
+        versionCode surumKodu
+        versionName "1.${surumKodu}"
+        // Play Console > Para kazanma kurulumu > Lisanslama: Base64 RSA ortak anahtarı (gizli değildir).
+        // Boşsa satın alma imzası yerelde doğrulanmaz.
+        buildConfigField "String", "PLAY_ORTAK_ANAHTAR", "\"${ortam("PLAY_ORTAK_ANAHTAR", "")}\""
+        buildConfigField "int", "UCRETSIZ_HAK", "3"    // günde bu kadar maç reklamsız; sonrasında her analiz ödüllü reklamla
+        // AdMob: varsayılanlar Google'ın TEST kimlikleridir (gerçek gelir getirmez). Gerçekleri ortamdan/özellikten verilir.
+        manifestPlaceholders = [admobUygulama: ortam("ADMOB_UYGULAMA", "ca-app-pub-3940256099942544~3347511713")]
+        buildConfigField "String", "ODULLU_REKLAM_BIRIMI", "\"${ortam("ADMOB_ODULLU", "ca-app-pub-3940256099942544/5224354917")}\""
+        buildConfigField "String", "SAHIP_KODU_OZETI", "\"\""
+    }
+
+    flavorDimensions = ["dagitim"]
+    productFlavors {
+        // Google Play: satın alma yalnızca Play'den kurulunca çalışır.
+        market { dimension "dagitim" }
+        // GitHub sürümü: aynı hak sistemi; sahibin sınırsız kullanımı için gizli kod (yalnızca SHA-256 özeti burada).
+        github {
+            dimension "dagitim"
+            buildConfigField "String", "SAHIP_KODU_OZETI", "\"${ortam("SAHIP_KODU_OZETI", "")}\""
+        }
+    }
+
+    signingConfigs {
+        imza {
+            storeFile file(ortam("KEYSTORE", "debug.keystore"))
+            storePassword ortam("KS_PASS", "iddaa123")
+            keyAlias ortam("KS_ALIAS", "iddaa")
+            keyPassword ortam("KEY_PASS", ortam("KS_PASS", "iddaa123"))
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.imza
+        }
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile "AndroidManifest.xml"
+            java.srcDirs = ["src"]
+            res.srcDirs = ["res"]
+            assets.srcDirs = ["assets", "uretilen"]
+        }
+    }
+
+    androidResources {
+        noCompress += ["whl", "wasm", "zip", "gz"]
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    bundle {
+        // Pyodide tek parça kalsın; dil/yoğunluk bölmesi gerekmez
+        language { enableSplit = false }
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    implementation "com.android.billingclient:billing:8.3.0"
+    implementation "com.google.android.gms:play-services-ads:25.5.0"
+}

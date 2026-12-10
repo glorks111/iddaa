@@ -13,11 +13,35 @@ listelenir; maça dokununca o anki oranlar yeniden çekilip analiz başlar. Link
 Rapor ekranı: beklenen gol/korner, görsel **Beş tahmin** kartları, yakalanan anomaliler (aynı olay farklı fiyat,
 cömert fiyatlar, sürprizler, mantık hataları), en altta bütün tablolarla detaylı rapor. Analiz motoru (bu depodaki Python kodu) telefonun içinde Pyodide ile çalışır; internet
 yalnızca oranları (Nesine tam bülten + iddaa.com) indirmek için kullanılır. Nesine / iddaa.com uygulamasından
-**Paylaş → İddaa Anomali** ile de link gönderilebilir. Son 40 analiz telefonda saklanır.
-- Kaynak: `app/` (WebView kabuğu `app/src`, arayüz `app/assets`), derleme `app/build.sh` (gradle'sız:
-  javac → d8 → aapt2 → apksigner). `main`'e her push'ta `.github/workflows/apk.yml` derleyip yukarıdaki linke koyar.
-- İmza anahtarı repoda değil, Actions önbelleğinde. Önbellek silinirse yeni anahtar üretilir; o zaman eski
-  uygulamayı kaldırıp yenisini kurmak gerekir.
+**Paylaş → İddaa Anomali** ile de link gönderilebilir. Raporlar saklanmaz (geçmiş ekranı yok).
+
+### Analiz hakkı, reklam, Premium
+- Günde **3 maç reklamsız** (aynı maçın gün içinde yeniden analizi yeni hak harcamaz). Sayaç gece yarısı sıfırlanır.
+- Sonrasında sınır yok; **her analizden önce ödüllü reklam** (AdMob). Reklam yüklenemezse analiz yine açılır.
+- **Premium** (Google Play aylık abonelik, ürün kimliği `premium_aylik`): sınırsız analiz, reklam yok.
+- Kod: `app/src/com/iddaa/anomali/Hak.java` (hak sayacı, Play Billing, AdMob), arayüz `app/assets/uygulama.js`.
+- GitHub APK'sında sahibin sınırsız kullanımı için gizli kod var (hak penceresinin başlığına 7 kez dokun); repoda
+  yalnızca SHA-256 özeti durur. Play (market) derlemesinde bu özellik yoktur.
+
+### Google Play'e çıkış için yapılacaklar
+1. Play Console geliştirici hesabı; uygulamayı oluştur. Uygulama kimliği şimdilik `com.iddaa.anomali`
+   (Play'de bir kez yayımlanınca değişmez; değiştirmek için `UYGULAMA_KIMLIGI`).
+2. **Para kazanma > Abonelikler**: kimliği `premium_aylik` olan abonelik, aylık temel plan (+ istersen ücretsiz deneme).
+   Lisans testçisi olarak kendi Google hesabını ekle (test satın alımları ücretsiz).
+3. **AdMob**: uygulama + "Ödüllü" reklam birimi oluştur; GitHub depo değişkenleri `ADMOB_UYGULAMA` (ca-app-pub-…~…) ve
+   `ADMOB_ODULLU` (ca-app-pub-…/…). Verilmezse Google'ın test reklamları gösterilir (gelir yok).
+4. İsteğe bağlı: `PLAY_ORTAK_ANAHTAR` değişkeni (Play Console > Para kazanma kurulumu > lisans anahtarı) — satın alma
+   imzası cihazda doğrulanır.
+5. Yükleme anahtarı: `YUKLEME_ANAHTARI` (keystore base64), `YUKLEME_SIFRE`, `YUKLEME_ALIAS` sırları. Verilmezse AAB
+   önbellekteki anahtarla imzalanır (önbellek silinebilir; Play için sır şart).
+6. Sürümdeki `iddaa-anomali-play.aab` dosyasını Play Console'a yükle; içerik derecelendirmesi, veri güvenliği
+   (reklam kimliği kullanılıyor), gizlilik politikası bağlantısı ve reklam beyanını doldur.
+
+### Derleme
+- Kaynak: `app/` (WebView kabuğu `app/src`, arayüz `app/assets`). Gradle: önce `./app/hazirla.sh` (Pyodide + Python
+  dosyaları `app/uretilen/`), sonra `gradle :app:assembleGithubRelease` (APK) / `gradle :app:bundleMarketRelease` (AAB).
+- `main`'e her push'ta `.github/workflows/apk.yml` ikisini de derleyip `apk` sürümüne koyar.
+- GitHub APK'sının imza anahtarı Actions önbelleğinde; önbellek silinirse eski uygulamayı kaldırıp yenisini kurmak gerekir.
 
 ## Telefondan kullanım, GitHub üzerinden (link yapıştır → rapor gelsin)
 1. Bu sayfayı aç (ana ekrana kısayol olarak ekleyebilirsin):

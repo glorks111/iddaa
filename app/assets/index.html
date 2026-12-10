@@ -18,6 +18,7 @@
         <div class="marka">İddaa <span>Anomali</span></div>
         <div class="slogan">Oranlardaki gizli hataları yakala</div>
       </div>
+      <button id="hakCip" class="hak-cip gizli" aria-label="Analiz hakkı"><span id="hakIkon">🎟️</span><b id="hakSayi">0</b></button>
       <button id="linkAc" class="yuvarlak" aria-label="Link ile analiz">🔗</button>
     </div>
     <div class="hero-rozetler">
@@ -37,13 +38,6 @@
   <div id="maclar"></div>
 </section>
 
-<!-- ================= GEÇMİŞ ================= -->
-<section id="ekranGecmis" class="ekran gizli">
-  <div class="sayfa-baslik">Son analizler</div>
-  <ul id="gecmis" class="gecmis"></ul>
-  <p id="gecmisBos" class="bilgi">Henüz analiz yok. Maçlar sekmesinden bir maça dokun.</p>
-</section>
-
 <!-- ================= RAPOR ================= -->
 <section id="ekranRapor" class="ekran gizli">
   <div class="ust-cubuk">
@@ -53,12 +47,6 @@
   </div>
   <div id="rapor"></div>
 </section>
-
-<!-- ================= ALT MENÜ ================= -->
-<nav id="altMenu" class="alt-menu">
-  <button data-ekran="ekranMaclar" class="secili"><span>⚽</span>Maçlar</button>
-  <button data-ekran="ekranGecmis"><span>🕘</span>Geçmiş</button>
-</nav>
 
 <!-- ================= LİNK PENCERESİ ================= -->
 <div id="linkPencere" class="perde gizli">
@@ -74,6 +62,28 @@
     <button id="linkKapat" class="metin-btn tam">Vazgeç</button>
   </div>
 </div>
+
+<!-- ================= HAK / PREMIUM PENCERESİ ================= -->
+<div id="hakPencere" class="perde gizli">
+  <div class="pencere">
+    <div class="pencere-baslik" id="hakBaslik">Analiz hakların</div>
+    <div id="hakNoktalar" class="hak-noktalar"></div>
+    <p class="bilgi" id="hakAciklama"></p>
+    <div id="reklamKutu" class="gizli">
+      <button id="reklamIzle" class="ana-btn reklam-btn">📺 Kısa reklam izle ve analiz et</button>
+    </div>
+    <div id="premiumKart" class="premium-kart">
+      <div class="pr-ust"><span class="pr-tac">👑</span><div><b>Premium</b><small id="premiumFiyat">Aylık abonelik</small></div></div>
+      <ul class="pr-liste"><li>Sınırsız maç analizi</li><li>Reklam yok</li><li>İstediğin zaman Google Play'den iptal</li></ul>
+      <button id="premiumAl" class="ana-btn premium-btn">Premium'a geç</button>
+      <button id="premiumYonet" class="metin-btn tam gizli">Aboneliği yönet</button>
+    </div>
+    <p id="hakMesaj" class="bilgi gizli"></p>
+    <p class="bilgi kucuk">Ücretsiz haklar her gece yarısı yenilenir. Analizler olasılık tahminidir, kazanç garantisi vermez.</p>
+    <button id="hakKapat" class="metin-btn tam">Kapat</button>
+  </div>
+</div>
+<div id="tost" class="tost gizli"></div>
 
 <!-- ================= ANALİZ EKRANI ================= -->
 <div id="analizPerde" class="perde koyu gizli">

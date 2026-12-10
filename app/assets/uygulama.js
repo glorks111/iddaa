@@ -4,8 +4,6 @@ const KOK = location.origin + "/";
 const URL_NESINE = "https://cdnbulten.nesine.com/api/bulten/getprebultenfull";
 const URL_IDDAA = "https://sportsbookv2.iddaa.com/sportsbook/events?st=1&type=0&version=0";
 const URL_CONFIG = "https://sportsbookv2.iddaa.com/sportsbook/get_market_config";
-const GECMIS_ANAHTAR = "gecmis_v2";
-const MAKS_GECMIS = 40;
 const DERIN_PAZAR = 40;  // bu kadar pazarı olan maçlarda çapraz analiz derin olur
 
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -237,6 +235,75 @@ async function iddaaAl(tazeSn) {
   return t;
 }
 
+// ================================================================ günlük hak / reklam / Premium (yalnızca Android uygulamasında)
+const HakDurum = { veri: null, bekleyen: null };
+function hakVar() { return !!window.Hak; }
+function hakOku() {
+  if (!hakVar()) return null;
+  try { HakDurum.veri = JSON.parse(window.Hak.durum()); } catch (e) {}
+  return HakDurum.veri;
+}
+function tost(metin) {
+  const t = $("tost");
+  t.textContent = metin;
+  t.classList.remove("gizli");
+  clearTimeout(tost.z);
+  tost.z = setTimeout(() => t.classList.add("gizli"), 3500);
+}
+function donemYazi(d) {
+  return { P1W: "hafta", P1M: "ay", P3M: "3 ay", P6M: "6 ay", P1Y: "yıl" }[d] || "ay";
+}
+function hakCiz() {
+  const d = HakDurum.veri;
+  if (!d) return;
+  const sinirsiz = d.premium || d.sinirsiz;
+  const kalan = Math.max(0, d.ucretsiz - d.kullanilan);
+  const cip = $("hakCip");
+  cip.classList.remove("gizli");
+  cip.className = "hak-cip" + (sinirsiz ? " premium" : kalan === 0 ? " reklam" : "");
+  $("hakIkon").textContent = sinirsiz ? "👑" : kalan ? "🎟️" : "📺";
+  $("hakSayi").textContent = sinirsiz ? "Premium" : kalan ? `${kalan} ücretsiz` : "Reklamlı";
+  // bugünkü ücretsiz haklar: kullanılan / kalan, ardından reklamlı analizler
+  let h = "";
+  for (let i = 0; i < d.ucretsiz; i++) h += i < d.kullanilan ? `<span class="dolu">✓</span>` : `<span class="bos">⚽</span>`;
+  h += `<span class="rek">📺 ∞</span>`;
+  $("hakNoktalar").innerHTML = sinirsiz ? "" : h;
+  $("hakAciklama").textContent = sinirsiz
+    ? "Premium aktif: sınırsız analiz, reklam yok."
+    : kalan
+      ? `Bugün ${kalan} reklamsız analiz hakkın var. Sonrasında her analizden önce kısa bir reklam izlenir. Reklam istemiyorsan Premium'a geç.`
+      : `Bugünkü ${d.ucretsiz} reklamsız hakkını kullandın. Her yeni analiz için kısa bir reklam izlenir. Reklam istemiyorsan Premium'a geç.`;
+  const ab = d.abonelik;
+  $("premiumFiyat").textContent = ab ? `${ab.fiyat} / ${donemYazi(ab.donem)}` + (ab.deneme ? " · ücretsiz deneme" : "") : "Aylık abonelik";
+  $("premiumAl").classList.toggle("gizli", !!d.premium);
+  $("premiumYonet").classList.toggle("gizli", !d.premium);
+  $("premiumAl").textContent = ab && ab.deneme ? "Ücretsiz dene, sonra " + ab.fiyat : "Premium'a geç";
+  const m = $("hakMesaj");
+  if (!d.premium && !ab && d.magaza !== "baglaniyor") { m.textContent = d.mesaj || "Abonelik şu an alınamıyor."; m.classList.remove("gizli"); }
+  else m.classList.add("gizli");
+}
+function hakAc(baslik, reklamIcin) {
+  hakOku();
+  $("hakBaslik").textContent = baslik || "Analiz hakların";
+  $("reklamKutu").classList.toggle("gizli", !reklamIcin);
+  hakCiz();
+  $("hakPencere").classList.remove("gizli");
+}
+window.hakDegisti = function (json, mesaj) {
+  try { HakDurum.veri = JSON.parse(json); } catch (e) {}
+  hakCiz();
+  if (mesaj) tost(mesaj);
+};
+window.reklamSonucu = function (no, verildi, mesaj) {
+  $("reklamIzle").disabled = false;
+  const b = HakDurum.bekleyen;
+  if (mesaj) tost(mesaj);
+  if (!verildi || !b || String(b.no) !== String(no)) return;
+  HakDurum.bekleyen = null;
+  $("hakPencere").classList.add("gizli");
+  analizEt(b.link, b.etiket);
+};
+
 // ================================================================ analiz akışı
 let calisiyor = false;
 function adim(ad) {
@@ -250,6 +317,15 @@ function adim(ad) {
 
 async function analizEt(link, etiket) {
   if (calisiyor) return;
+  const hakNo = macNo(link);
+  if (hakVar() && hakNo) {
+    const karar = window.Hak.izin(String(hakNo));
+    if (karar === "reklam") {
+      HakDurum.bekleyen = { no: hakNo, link, etiket };
+      hakAc("Bu analiz için kısa bir reklam", true);
+      return;
+    }
+  }
   calisiyor = true;
   $("analizMac").textContent = etiket || "Maç analizi";
   $("analizHata").classList.add("gizli");
@@ -279,9 +355,17 @@ async function analizEt(link, etiket) {
     if (r.hata) throw new Error(r.hata);
     r.zaman = Date.now();
     r.link = link;
-    const g = gecmisOku().filter((x) => String(x.no) !== String(r.no));
-    g.unshift(r);
-    gecmisYaz(g.slice(0, MAKS_GECMIS));
+    if (hakVar() && r.no) {  // hak yalnızca başarılı analizde sayılır
+      const once = (hakOku() || {}).kullanilan;
+      window.Hak.harca(String(r.no));
+      const d = hakOku() || {};
+      hakCiz();
+      if (!d.premium && !d.sinirsiz && d.kullanilan !== once) {
+        const kalan = d.ucretsiz - d.kullanilan;
+        const t = kalan <= 0 ? "Bugünkü reklamsız hakların bitti; sonraki analizler reklamla açılır. Premium ile reklamsız." : `${kalan} reklamsız hakkın kaldı.`;
+        setTimeout(() => tost(t), 700);
+      }
+    }
     $("analizPerde").classList.add("gizli");
     raporAc(r);
     if (Bulten.veri) listeCiz();
@@ -459,6 +543,7 @@ function raporAc(r) {
 }
 function raporKapat() {
   acikRapor = null;
+  $("rapor").innerHTML = "";  // rapor kapanınca saklanmaz (geçmiş yok)
   ekranGoster(oncekiEkran);
 }
 
@@ -478,38 +563,9 @@ function paylasMetni(r) {
   return s.join("\n");
 }
 
-// ================================================================ geçmiş
-function gecmisOku() {
-  try { return JSON.parse(localStorage.getItem(GECMIS_ANAHTAR)) || []; } catch (e) { return []; }
-}
-function gecmisYaz(g) {
-  while (g.length) {
-    try { localStorage.setItem(GECMIS_ANAHTAR, JSON.stringify(g)); return; } catch (e) { g.pop(); }
-  }
-  localStorage.removeItem(GECMIS_ANAHTAR);
-}
-function gecmisCiz() {
-  const g = gecmisOku();
-  $("gecmisBos").classList.toggle("gizli", g.length > 0);
-  $("gecmis").innerHTML = g.map((r, i) => {
-    const o = r.ozet || {};
-    const cip = [];
-    if (o.ms) cip.push(`MS ${o.ms.secim.ad}`);
-    if (o.au) cip.push(o.au.secim.ad);
-    if (o.kg) cip.push(o.kg.secim.ad);
-    if (o.skor) cip.push(`Skor ${o.skor.tahmin}`);
-    return `<li data-i="${i}"><div class="g-metin"><b>${esc(r.baslik)}</b><small>${esc(r.tarih || "")} · analiz ${zamanYazi(r.zaman)}</small>
-      <div class="g-cipler">${cip.map((c, j) => `<span class="cip ${j === 0 ? "yesil" : ""}">${esc(c)}</span>`).join("")}</div></div>
-      <button class="sil" data-sil="${i}" aria-label="Sil">×</button></li>`;
-  }).join("");
-}
-
 // ================================================================ ekranlar ve olaylar
 function ekranGoster(id) {
   document.querySelectorAll(".ekran").forEach((e) => e.classList.toggle("gizli", e.id !== id));
-  $("altMenu").classList.toggle("gizli", id === "ekranRapor");
-  document.querySelectorAll("#altMenu button").forEach((b) => b.classList.toggle("secili", b.dataset.ekran === id));
-  if (id === "ekranGecmis") gecmisCiz();
 }
 
 window.geri = function () {
@@ -518,6 +574,7 @@ window.geri = function () {
     return true;
   }
   if (!$("linkPencere").classList.contains("gizli")) { $("linkPencere").classList.add("gizli"); return true; }
+  if (!$("hakPencere").classList.contains("gizli")) { $("hakPencere").classList.add("gizli"); return true; }
   if (acikRapor) { raporKapat(); return true; }
   if (!$("ekranMaclar").classList.contains("gizli")) return false;
   ekranGoster("ekranMaclar");
@@ -529,7 +586,6 @@ window.disaridanLink = function (l) {
   analizEt(l, "Link analizi");
 };
 
-document.querySelectorAll("#altMenu button").forEach((b) => (b.onclick = () => ekranGoster(b.dataset.ekran)));
 $("maclar").addEventListener("click", (e) => {
   const k = e.target.closest(".mac");
   if (!k) return;
@@ -547,15 +603,6 @@ $("gunler").addEventListener("click", (e) => {
 $("ara").addEventListener("input", () => { Liste.ara = $("ara").value.trim(); listeCiz(); });
 $("sadeceDerin").addEventListener("change", () => { Liste.derin = $("sadeceDerin").checked; listeCiz(); });
 $("yenile").onclick = () => listeYukle(true);
-$("gecmis").addEventListener("click", (e) => {
-  const sil = e.target.closest("[data-sil]");
-  if (sil) {
-    const g = gecmisOku(); g.splice(+sil.dataset.sil, 1); gecmisYaz(g); gecmisCiz();
-    return;
-  }
-  const li = e.target.closest("li");
-  if (li) raporAc(gecmisOku()[+li.dataset.i]);
-});
 $("raporGeri").onclick = () => raporKapat();
 $("raporPaylas").onclick = () => {
   if (!acikRapor) return;
@@ -588,7 +635,31 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && Date.now() - Bulten.zaman > 120000 && !calisiyor) listeYukle(false);
 });
 
+$("hakCip").onclick = () => hakAc();
+$("hakKapat").onclick = () => { HakDurum.bekleyen = null; $("hakPencere").classList.add("gizli"); };
+$("hakPencere").addEventListener("click", (e) => { if (e.target.id === "hakPencere") { HakDurum.bekleyen = null; $("hakPencere").classList.add("gizli"); } });
+$("reklamIzle").onclick = () => {
+  const b = HakDurum.bekleyen;
+  if (!b || !hakVar()) return;
+  $("reklamIzle").disabled = true;
+  window.Hak.reklamIzle(String(b.no));
+};
+$("premiumAl").onclick = () => hakVar() && window.Hak.abone();
+$("premiumYonet").onclick = () => hakVar() && window.Hak.aboneligiYonet();
+// sahip kodu (yalnızca GitHub sürümü): pencere başlığına 7 kez dokun
+$("hakBaslik").addEventListener("click", () => {
+  const d = HakDurum.veri;
+  if (!d || !d.sahipKodu || d.sinirsiz) return;
+  hakAc.dokun = (hakAc.dokun || 0) + 1;
+  if (hakAc.dokun < 7) return;
+  hakAc.dokun = 0;
+  const kod = prompt("Sahip kodu");
+  if (kod && !window.Hak.sahipKodu(kod)) tost("Kod yanlış.");
+});
+
 // ---------------------------------------------------------------- açılış
+try { localStorage.removeItem("gecmis_v2"); } catch (e) {}  // eski sürümlerin sakladığı raporlar silinir
+if (hakVar()) { hakOku(); hakCiz(); }
 listeYukle(false);
 const ilkLink = new URLSearchParams(location.search).get("link");
 if (ilkLink) analizEt(ilkLink, "Link analizi");
