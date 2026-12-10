@@ -30,6 +30,7 @@ class Izgara:
 
 GOL = Izgara(9)
 KORNER = Izgara(14)
+KART = Izgara(8)
 
 
 def _dc_tau(H, A, l1, l2, rho):
@@ -83,3 +84,7 @@ def marj_ayikla(oranlar):
             hi = k
     p = q ** ((lo + hi) / 2)
     return p / p.sum()
+
+
+def kart_olasiliklari(mu_ev, mu_dep, f, k):
+    return korner_olasiliklari(mu_ev, mu_dep, f, k, g=KART)

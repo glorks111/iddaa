@@ -7,15 +7,15 @@ Sonuç tanımı: {"ad": str, "uzay": "gol"|"korner"|None, "maske": np.array|None
 import re
 import numpy as np
 
-from .model import GOL, KORNER
+from .model import GOL, KORNER, KART
 
-G, K = GOL, KORNER
+G, K, C = GOL, KORNER, KART
+ANAHTAR = {"gol": "pg", "korner": "pk", "kart": "pc"}
 
 
 def _m(uzay, maske, ad):
-    sp = G if uzay == "gol" else K
     maske = np.asarray(maske, bool)
-    anahtar = "pg" if uzay == "gol" else "pk"
+    anahtar = ANAHTAR[uzay]
     return {"ad": ad, "uzay": uzay, "maske": maske,
             "fn": lambda ctx, m=maske, a=anahtar: float(ctx[a][m].sum())}
 
@@ -151,6 +151,23 @@ def korner_pazari(st, sov, n_sonuc, adlar):
     return None
 
 
+def kart_pazari(st, sov, n_sonuc, adlar):
+    H, A, T, T1 = C.H, C.A, C.T, C.T1
+    L = sov
+    tablo = {
+        658: ([f"Kart {L} Alt", f"Kart {L} Üst"], lambda: _au(T, L)),
+        865: ([f"İY Kart {L} Alt", f"İY Kart {L} Üst"], lambda: _au(T1, L)),
+        824: (["Ev çok kart", "Kart eşit", "Dep çok kart"], lambda: _sonuc3(H, A)),
+    }
+    if st in tablo:
+        ad_list, maskeler = tablo[st]
+        ms = maskeler()
+        if len(ms) != n_sonuc:
+            return None
+        return [_m("kart", m, a) for m, a in zip(ms, ad_list)]
+    return None
+
+
 def korner_aralik(st, a, b):
     x = K.T if st == 67 else K.T1
     on = "Korner" if st == 67 else "İY Korner"
@@ -159,25 +176,56 @@ def korner_aralik(st, a, b):
 
 
 # ---------------------------------------------------------------- gol x korner / özel
-def _esik(maske_g, maske_k, ad):
-    def fn(ctx):
-        return float(ctx["pg"][maske_g].sum()) * float(ctx["pk"][maske_k].sum())
-    return _fn(ad, fn, True)
+def _sade(x):
+    x = x.replace("ı", "i").replace("İ", "I").lower()
+    return re.sub(r"[^a-z0-9ğüşöç]", "", x)
+
+
+KOMBO_BILESEN = {"gol": ("gol", None), "korner": ("korner", None), "kart": ("kart", None),
+                 "sut": ("istat", "Şut"), "isbsut": ("istat", "İsabetli şut")}
 
 
 def kombo_sonucu(ad, ev, dep):
-    """'Trabzonspor 2+Gol, 6+Korner' / '3+Gol, 9+Korner' (gol ve korner bağımsız varsayılır)."""
-    m = re.match(r"\s*(.*?)\s*(\d+)\+\s*Gol,\s*(\d+)\+\s*Korner", ad)
+    """'B.Leverkusen 2+Gol, 6+Korner' / '3+Gol, 9+Korner, 5+Kart' / '30+Şut, 11+İsb.Şut, 3+Gol'.
+    Bileşenler bağımsız varsayılır (yaklaşık)."""
+    s = ad.strip()
+    takim = None
+    m = re.match(r"^(.*?)\s*(\d+\+.*)$", s)
     if not m:
         return None
-    takim, g, k = m.group(1).strip(), int(m.group(2)), int(m.group(3))
-    if takim == ev:
-        return _esik(G.H >= g, K.H >= k, ad)
-    if takim == dep:
-        return _esik(G.A >= g, K.A >= k, ad)
-    if takim == "":
-        return _esik(G.T >= g, K.T >= k, ad)
-    return None
+    on, govde = m.group(1).strip(), m.group(2)
+    if on:
+        if _sade(on) == _sade(ev):
+            takim = "ev"
+        elif _sade(on) == _sade(dep):
+            takim = "dep"
+        else:
+            return None
+    parcalar = []
+    for p in [x.strip() for x in govde.split(",")]:
+        mm = re.match(r"^(\d+)\+\s*(.+)$", p)
+        if not mm:
+            return None
+        anahtar = _sade(mm.group(2)).replace("ş", "s").replace("ı", "i")
+        if anahtar not in KOMBO_BILESEN:
+            return None
+        parcalar.append((KOMBO_BILESEN[anahtar], int(mm.group(1))))
+
+    def fn(ctx):
+        p = 1.0
+        for (tur, istat), n in parcalar:
+            if tur == "istat":
+                d = ctx.get("istat", {}).get(istat)
+                if d is None:
+                    raise TypeError("istatistik dağılımı yok")
+                dag = d["ev" if takim == "ev" else "dep" if takim == "dep" else "toplam"]
+                p *= float(dag[n:].sum())
+                continue
+            izg = {"gol": G, "korner": K, "kart": C}[tur]
+            x = izg.H if takim == "ev" else izg.A if takim == "dep" else izg.T
+            p *= float(ctx[ANAHTAR[tur]][x >= n].sum())
+        return p
+    return _fn(ad, fn, True)
 
 
 def ozel_sonucu(ad):
@@ -194,6 +242,10 @@ def ozel_sonucu(ad):
     if m:
         n = int(m.group(1))
         return _m("korner", (K.H >= n) & (K.A >= n), s)
+    m = re.match(r"İki Takım da En Az (\d+) Kart Görür", s)
+    if m:
+        n = int(m.group(1))
+        return _m("kart", (C.H >= n) & (C.A >= n), s)
     m = re.match(r"İki Takım da Her Yarı (\d+)?\+?\s*Korner Kullanır", s)
     if m:
         n = int(m.group(1) or 1)

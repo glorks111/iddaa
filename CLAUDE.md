@@ -11,3 +11,6 @@
   Gizli/tahmini API uç noktası deneme; yalnızca sitelerin kendi sayfalarının yüklediği adresler kullanılır.
 - Aşama aşama ilerlenir; her aşamanın sonunda kullanıcı onayı beklenir.
 - Dürüstlük: beklenen getirisi pozitif seçenek nadirdir; kesin kazanç iddiasında bulunma.
+- Kullanıcı ayrıca her oranın diğer HER oranla ikili, üçlü (ve dörtlü) çapraz taranmasını istiyor (tarama.py);
+  "gözle görülmeyen ufak ipuçları" kaçmamalı. Yeni pazar türü görünce modele/taramaya bağla.
+- Linkler: iddaa.com (/mac-detay/<spor>/<no>/...) ve nesine (/iddaa/detail/<no>) aynı maç numarasını kullanır.

@@ -15,12 +15,13 @@ from collections import defaultdict
 import numpy as np
 
 from .model import GOL, KORNER
+from .pazarlar import ANAHTAR
 
 DESTEK_ESIK = 1e-7  # bu olasılığın altındaki durumlar (ör. bir yarıda 8 gol) göz ardı edilir
 
 
 def _secenekler(satirlar, uzay, ctx):
-    p = ctx["pg"] if uzay == "gol" else ctx["pk"]
+    p = ctx.get(ANAHTAR[uzay])
     if p is None:
         return [], None
     destek = p > DESTEK_ESIK
@@ -41,7 +42,7 @@ def _iliski(B):
 def tara(satirlar, ctx, sinir=40):
     sonuc = {"ikili": 0, "uclu": 0, "dortlu": 0, "parcalama3_sayisi": 0, "mantik": [], "parcalama": [], "bolunu": [], "iliski": [], "alt_kume_sayisi": 0,
              "parcalama_sayisi": 0, "kesisim_sayisi": 0, "bolunu_sayisi": 0}
-    for uzay in ("gol", "korner"):
+    for uzay in ("gol", "korner", "kart"):
         ss, B = _secenekler(satirlar, uzay, ctx)
         n = len(ss)
         if n < 2:
@@ -187,12 +188,15 @@ def oyuncu_mantik(oyuncu_pz):
     import unicodedata
 
     def k(ad):
-        a = ad.replace("ı", "i").replace("İ", "I")
+        if "," in ad:  # "Soyad, Ad" -> "Ad Soyad"
+            soy, ad_ = [x.strip() for x in ad.split(",", 1)]
+            ad = f"{ad_} {soy}"
+        a = ad.replace("ı", "i").replace("İ", "I").replace("-", " ")
         a = unicodedata.normalize("NFKD", a)
         return "".join(c for c in a if not unicodedata.combining(c)).lower().strip()
 
     tur_ad = {12: "Gol atar", 3: "İlk golü atar", 942: "2+ gol", 789: "Hat-trick", 788: "İki yarıda gol",
-              859: "Gol veya asist", 798: "Gol ve asist", 797: "Asist", 889: "Gol çifte şans"}
+              859: "Gol veya asist", 798: "Gol ve asist", 797: "Asist", 7972: "2+ asist", 889: "Gol çifte şans"}
     fiyat = {}
     cifte = []
     for pz in oyuncu_pz:
@@ -200,14 +204,22 @@ def oyuncu_mantik(oyuncu_pz):
             ad = (o["ad"] or "").strip()
             if o["oran"] <= 1.0001 or not ad or ad == "-":
                 continue
-            ad = re.sub(r"\s+\d+\+$", "", ad)
+            mb = re.search(r"\s+(\d+)\+$", ad)
+            st = pz["st"]
+            if mb:
+                ad = ad[:mb.start()]
+                if int(mb.group(1)) == 2 and st == 797:
+                    st = 7972
+                elif int(mb.group(1)) != 1:
+                    continue
             if pz["st"] == 889:
                 p = [x.strip() for x in ad.split(" veya ")]
                 if len(p) == 2:
                     cifte.append((p, o["oran"]))
                 continue
-            fiyat[(pz["st"], k(ad))] = (o["oran"], ad)
-    kurallar = [(789, 942), (942, 12), (12, 859), (3, 12), (788, 942), (798, 12), (798, 797), (797, 859)]
+            fiyat[(st, k(ad))] = (o["oran"], ad)
+    kurallar = [(789, 942), (942, 12), (12, 859), (3, 12), (788, 942), (798, 12), (798, 797), (797, 859),
+                (7972, 797)]
     bulgular, sayac = [], 0
     oyuncular = {p for (_, p) in fiyat}
     for p in oyuncular:

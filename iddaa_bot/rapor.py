@@ -1,7 +1,7 @@
 """Analiz sonucunu Türkçe Markdown rapora çevirir."""
 import numpy as np
 
-from .model import GOL, KORNER
+from .model import GOL, KORNER, KART
 
 
 def _y(p):
@@ -68,6 +68,12 @@ def rapor(a, en_cok=15):
         pk = ctx["pk"]
         w(f"- Beklenen korner: **{m['ev']} {me:.1f}**, **{m['dep']} {md:.1f}** (toplam {me + md:.1f}); "
           f"ilk yarı payı %{100 * f:.0f}; 9.5 Üst {_y(float(pk[KORNER.T > 9.5].sum()))}")
+    cp = a.get("cp")
+    if cp:
+        pc = ctx["pc"]
+        w(f"- Beklenen kart: **{m['ev']} {cp[0]:.1f}**, **{m['dep']} {cp[1]:.1f}** (toplam {cp[0] + cp[1]:.1f}); "
+          f"4.5 Üst {_y(float(pc[KART.T > 4.5].sum()))} (takımların kartları bağımsız varsayılır; hakem etkisi "
+          f"'iki takım da kart görür' türü seçeneklerde sitenin daha yüksek olasılık vermesine yol açar)")
     w("")
 
     # ------------------------------------------------ anomaliler
@@ -164,7 +170,7 @@ def rapor(a, en_cok=15):
         w("| Pazar | Oyuncu | Oran | Tutarlı oran | Sapma |")
         w("|---|---|---|---|---|")
         tr = {"gol": "Gol atar", "ilk": "İlk golü atar", "2+": "2+ gol", "hat": "Hat-trick", "iki_yari": "İki yarıda gol",
-              "cifte": "Gol çifte şans", "asist": "Asist", "gol_veya_asist": "Gol veya asist", "gol_ve_asist": "Gol ve asist"}
+              "cifte": "Gol çifte şans", "asist": "Asist", "asist2": "2+ asist", "gol_veya_asist": "Gol veya asist", "gol_ve_asist": "Gol ve asist"}
         for x in oy["sapmalar"][:en_cok]:
             w(f"| {tr.get(x['tur'], x['tur'])} | {x['oyuncu']} | {x['oran']:.2f} | {x['tutarli_oran']:.2f} | %{100 * x['sapma']:+.1f} |")
         w("")
