@@ -37,6 +37,15 @@ python analiz.py https://www.iddaa.com/program/futbol/mac-detay/1/3365907/tum-or
 Rapor ekrana basılır ve `raporlar/<maç no>.md` dosyasına yazılır. Maç başladıktan sonra maç öncesi oranlar
 bültenden düşer; kayıtlı bültenle yeniden çalıştırmak için `--nesine kayitlar/..json --iddaa kayitlar/..json`.
 
+## Geçmiş maçlarla karşılaştırma
+`data/gecmis.json.gz`: football-data.co.uk'tan 22 Avrupa ligi (Türkiye Süper Lig dahil), 2012'den bugüne ~110 bin
+maçın kapanış oranları ve İY/MS skorları, korner ve kart sayıları (`python tools/gecmis_derle.py` ile güncellenir).
+Her analizde maçın kâr payı ayıklanmış 1-X-2 ve 2.5 Üst olasılıklarına en yakın 500 geçmiş maç bulunur
+(`iddaa_bot/gecmis.py`); gerçekleşen sonuçlar beş tahminin yanına konur, model ile geçmişin çeliştiği tahminler
+işaretlenir, ikisinin birlikte en yüksek olasılık verdiği seçim "en sağlam seçim" olarak gösterilir.
+Geri test (2023 sonrası 4000 maç): uyumlu tahminler MS favoride %52.6, 2.5 A/Ü'de %58.5, KG'de %57.0 tuttu;
+çelişkili olanlar %40.8 / %49.5 / %52.1. MS'te geçmiş düzeltmesi olasılığı iyileştirmedi (kapanış oranları verimli).
+
 ## Nasıl çalışır
 1. **Veri** (`iddaa_bot/veri.py`): Linkten maç numarası alınır. Bütün pazarlar Nesine tam bülteninden (iddaa.com ile aynı
    resmi bülten, aynı maç numarası ve pazar kodları), pazar adları iddaa.com pazar tanımından, güncel iddaa.com fiyatları

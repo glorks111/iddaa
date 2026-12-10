@@ -259,6 +259,15 @@ function guc(p) {
   if (p >= 0.45) return '<span class="guc g2">Orta</span>';
   return '<span class="guc g1">Riskli</span>';
 }
+function gecmisSatir(s, n) {
+  if (!s || s.p_gecmis == null) return "";
+  const r = s.uyum === false ? '<span class="rozet celiski">⚠ Çelişkili</span>' : '<span class="rozet uyum">✓ Uyumlu</span>';
+  return `<div class="gecmis-satir">📚 Geçmiş: benzer ${n || 500} maçta <b>${yuzde(s.p_gecmis)}</b> tuttu ${r}</div>`;
+}
+function gucG(s) {
+  if (s && s.uyum === false) return '<span class="guc g1">Çelişkili</span>';
+  return guc(s ? (s.p_ortak != null ? s.p_ortak : s.p) : 0);
+}
 function secimSatir(s) {
   if (!s) return "";
   return `<div class="secim"><b>${esc(s.ad)}</b>${s.oran ? `<span class="oran-rozet">${oran(s.oran)}</span>` : ""}<span class="yuzde">olasılık ${yuzde(s.p)}${s.adil ? ` · adil oran ${oran(s.adil)}` : ""}</span></div>`;
@@ -277,43 +286,55 @@ function ozetHtml(r) {
   const top = (t.ikili || 0) + (t.uclu || 0) + (t.dortlu || 0);
   h.push(`<div class="tarama-bandi">⚡ <b>${m.oran}</b> oran · <b>${m.pazar}</b> pazar · <b>${top >= 1e6 ? (top / 1e6).toFixed(1).replace(".", ",") + " milyon" : top.toLocaleString("tr")}</b> kombinasyon çapraz tarandı · oranlar ${zamanYazi(r.zaman)}</div>`);
 
+  const gn = o.gecmis ? o.gecmis.n : null;
   h.push('<div class="bolum-bas">⭐ Beş tahmin</div>');
+  if (o.banko) {
+    const x = o.banko;
+    h.push(`<div class="banko"><div class="tahmin-ad">🛡️ En sağlam seçim</div>
+      <div class="secim"><b>${esc(x.ad)}</b><span class="oran-rozet">${oran(x.oran)}</span></div>
+      <div class="ek">Model ${yuzde(x.p_ortak)} · geçmişte benzer ${gn} maçta ${yuzde(x.p_gecmis)} · ikisi aynı yönde</div></div>`);
+  } else if (o.gecmis) {
+    h.push(`<div class="banko yok"><div class="tahmin-ad">🛡️ En sağlam seçim</div><div class="ek">Bu maçta model ve geçmişin birlikte %60'ın üstünde verdiği 1.20+ oranlı seçim yok: sıkı maç, kupona koymadan önce iki kez düşün.</div></div>`);
+  }
   if (o.ms) {
     const p = o.ms.olasilik, sec = o.ms.secim.ad;
     const parca = (k, c) => `<div class="${c} ${k === sec ? "vurgu" : ""}" style="flex:${Math.max(p[k], 0.08)}">${k === "0" ? "X" : k} ${yuzde(p[k])}</div>`;
-    h.push(`<div class="tahmin"><div class="tahmin-ust"><span class="tahmin-ad">Maç sonucu</span>${guc(o.ms.secim.p)}</div>
-      ${secimSatir(o.ms.secim)}
+    h.push(`<div class="tahmin"><div class="tahmin-ust"><span class="tahmin-ad">Maç sonucu</span>${gucG(o.ms.secim)}</div>
+      ${secimSatir(o.ms.secim)}${gecmisSatir(o.ms.secim, gn)}
       <div class="ms-cubuk">${parca("1", "c1")}${parca("0", "c0")}${parca("2", "c2")}</div>
       ${o.ms.guvenli ? `<div class="ek">Daha güvenli: <b>Çifte Şans ${esc(o.ms.guvenli.ad)}</b> @${oran(o.ms.guvenli.oran)} · ${yuzde(o.ms.guvenli.p)}</div>` : ""}</div>`);
   }
   if (o.iyms && o.iyms.liste.length) {
     const [ilk, ...diger] = o.iyms.liste;
     h.push(`<div class="tahmin"><div class="tahmin-ust"><span class="tahmin-ad">İlk yarı / Maç sonucu</span>${guc(ilk.p + 0.25)}</div>
-      ${secimSatir(ilk)}
+      ${secimSatir(ilk)}${ilk.p_gecmis != null ? `<div class="gecmis-satir">📚 Geçmiş: benzer maçlarda <b>${yuzde(ilk.p_gecmis)}</b>${o.iyms.gecmis_en ? " · en sık: " + o.iyms.gecmis_en.map((x) => `${esc(x.ad)} ${yuzde(x.p)}`).join(", ") : ""}</div>` : ""}
       <div class="cipler">${diger.map((x) => `<span class="cip">${esc(x.ad)} @${oran(x.oran)} · ${yuzde(x.p)}</span>`).join("")}</div>
       ${o.iyms.iy ? `<div class="ek">Sadece ilk yarı: <b>${esc(o.iyms.iy.ad)}</b> @${oran(o.iyms.iy.oran)} · ${yuzde(o.iyms.iy.p)}</div>` : ""}</div>`);
   }
   if (o.au) {
     const sec = o.au.secim;
-    h.push(`<div class="tahmin"><div class="tahmin-ust"><span class="tahmin-ad">Alt / Üst</span>${guc(sec.p)}</div>
-      ${secimSatir(sec)}
-      <div class="cubuklar">${o.au.cizgiler.filter((c) => c.cizgi >= 1.5).map((c) => `<div class="cubuk-satir ${c.cizgi === 2.5 ? "secili" : ""}"><span>${c.cizgi} Üst</span><div class="cubuk"><div style="width:${Math.round(c.ust * 100)}%"></div></div><span>${yuzde(c.ust)}</span></div>`).join("")}</div>
+    h.push(`<div class="tahmin"><div class="tahmin-ust"><span class="tahmin-ad">Alt / Üst</span>${gucG(sec)}</div>
+      ${secimSatir(sec)}${gecmisSatir(sec, gn)}
+      <div class="cubuklar">${o.au.cizgiler.filter((c) => c.cizgi >= 1.5).map((c) => `<div class="cubuk-satir ${c.cizgi === 2.5 ? "secili" : ""}"><span>${c.cizgi} Üst</span><div class="cubuk"><div style="width:${Math.round(c.ust * 100)}%"></div>${c.gecmis != null ? `<i style="left:${Math.round(c.gecmis * 100)}%"></i>` : ""}</div><span>${yuzde(c.ust)}</span></div>`).join("")}</div>
+      ${o.au.cizgiler[0].gecmis != null ? '<div class="ek">Çubuk = model · beyaz çizgi = geçmişte gerçekleşen</div>' : ""}
       ${o.au.deger ? `<div class="ipucu">💎 Fiyatı en iyi barem: <b>${esc(o.au.deger.ad)}</b> @${oran(o.au.deger.oran)} · ${yuzde(o.au.deger.p)}</div>` : ""}</div>`);
   }
   if (o.kg) {
-    h.push(`<div class="tahmin"><div class="tahmin-ust"><span class="tahmin-ad">Karşılıklı gol</span>${guc(o.kg.secim.p)}</div>
-      ${secimSatir(o.kg.secim)}
-      <div class="cubuklar"><div class="cubuk-satir"><span>KG Var</span><div class="cubuk"><div style="width:${Math.round(o.kg.p_var * 100)}%"></div></div><span>${yuzde(o.kg.p_var)}</span></div></div></div>`);
+    h.push(`<div class="tahmin"><div class="tahmin-ust"><span class="tahmin-ad">Karşılıklı gol</span>${gucG(o.kg.secim)}</div>
+      ${secimSatir(o.kg.secim)}${gecmisSatir(o.kg.secim, gn)}
+      <div class="cubuklar"><div class="cubuk-satir"><span>KG Var</span><div class="cubuk"><div style="width:${Math.round(o.kg.p_var * 100)}%"></div>${o.kg.p_gecmis != null ? `<i style="left:${Math.round(o.kg.p_gecmis * 100)}%"></i>` : ""}</div><span>${yuzde(o.kg.p_var)}</span></div></div>
+      ${o.kg.secim.p_ortak != null ? `<div class="ek">Model + geçmiş ortak olasılık: <b>${yuzde(o.kg.secim.p_ortak)}</b></div>` : ""}</div>`);
   }
   if (o.skor) {
     const s = o.skor;
     h.push(`<div class="tahmin"><div class="tahmin-ust"><span class="tahmin-ad">Skor tahmini</span><span class="yuzde">${esc(s.aciklama)}</span></div>
       <div class="skor-buyuk">${esc(s.tahmin)}</div>
-      <div class="yuzde">olasılık ${yuzde(s.p)}${s.oran ? ` · oran ${oran(s.oran)}` : ""}</div>
-      <div class="skor-liste">${s.liste.map((x) => `<div><b>${esc(x.skor)}</b>${yuzde(x.p)} · ${oran(x.oran)}${x.en_iyi ? `<div class="iyi">en iyi ${oran(x.en_iyi)}</div>` : ""}</div>`).join("")}</div>
+      <div class="yuzde">olasılık ${yuzde(s.p)}${s.oran ? ` · oran ${oran(s.oran)}` : ""}${s.p_gecmis != null ? ` · geçmişte ${yuzde(s.p_gecmis)}` : ""}</div>
+      <div class="skor-liste">${s.liste.map((x) => `<div><b>${esc(x.skor)}</b>${yuzde(x.p)} · ${oran(x.oran)}${x.p_gecmis != null ? `<div class="soluk">geçmiş ${yuzde(x.p_gecmis)}</div>` : ""}${x.en_iyi ? `<div class="iyi">en iyi ${oran(x.en_iyi)}</div>` : ""}</div>`).join("")}</div>
       ${s.liste.filter((x) => x.en_iyi).slice(0, 2).map((x) => `<div class="ipucu">💡 ${esc(x.skor)} için skor pazarı ${oran(x.oran)}, ama <b>${oran(x.en_iyi)}</b> veren yer: ${esc(x.en_iyi_yer)}</div>`).join("")}</div>`);
   }
 
+  if (o.gecmis) h.push(gecmisBolum(o));
   h.push('<div class="bolum-bas">🚨 Yakalanan anomaliler</div>');
   h.push(`<div class="ozet-kutular">
     <div><b>${an.mantik_sayisi || 0}</b><small>mantık hatası</small></div>
@@ -336,6 +357,26 @@ function ozetHtml(r) {
   for (const x of an.mantik || []) {
     h.push(`<div class="anomali"><div class="a-ust">Mantık hatası</div><div class="a-alt">${esc(x)}</div></div>`);
   }
+  return h.join("");
+}
+
+function gecmisBolum(o) {
+  const g = o.gecmis;
+  const satir = (ad, model, gercek, beklenen) => `<div class="cubuk-satir g"><span>${ad}</span><div class="cubuk"><div style="width:${Math.round((model == null ? gercek : model) * 100)}%"></div><i style="left:${Math.round(gercek * 100)}%"></i></div><span>${yuzde(gercek)}</span></div>`;
+  const h = [];
+  h.push(`<div class="bolum-bas">📚 Bu oranlarla oynanan ${g.n} maç</div>`);
+  h.push(`<div class="tahmin"><div class="ek" style="margin-top:0">22 Avrupa liginde 2012'den beri oynanan ${g.toplam.toLocaleString("tr")} maç içinden kapanış oranları bu maça en çok benzeyen ${g.n} maçın <b>gerçek sonuçları</b>. Çubuk = bu maç için model, beyaz çizgi ve sağdaki yüzde = geçmişte gerçekleşen.</div>
+    <div class="cubuklar">
+      ${o.ms ? satir("MS 1", o.ms.olasilik["1"], g.ms["1"]) + satir("MS X", o.ms.olasilik["0"], g.ms["0"]) + satir("MS 2", o.ms.olasilik["2"], g.ms["2"]) : ""}
+      ${o.au ? o.au.cizgiler.filter((c) => c.cizgi >= 1.5 && c.cizgi <= 3.5).map((c) => satir(c.cizgi + " Üst", c.ust, g.au[String(c.cizgi)])).join("") : ""}
+      ${o.kg ? satir("KG Var", o.kg.p_var, g.kg) : ""}
+      ${satir("İY 0.5Ü", null, g.iy_au["0.5"])}
+      ${g.korner ? satir("Kor 9.5Ü", null, g.korner["9.5"]) : ""}
+      ${g.kart ? satir("Kart 4.5Ü", null, g.kart["4.5"]) : ""}
+    </div>
+    <div class="ek">En sık skorlar: ${g.skor.slice(0, 5).map((x) => `<b>${esc(x.skor)}</b> ${yuzde(x.p)}`).join(" · ")}</div>
+    <div class="ornekler">${g.ornek.map((x) => `<div><span class="soluk">${esc(x.tarih.slice(3))} · ${esc(x.lig)}</span><span>${esc(x.ev)} - ${esc(x.dep)}</span><b>${esc(x.skor)}</b><small>İY ${esc(x.iy)}</small></div>`).join("")}</div>
+  </div>`);
   return h.join("");
 }
 
@@ -382,10 +423,12 @@ function paylasMetni(r) {
   const o = r.ozet;
   if (!o) return `${r.baslik} (${r.tarih})`;
   const s = [`⚽ ${o.mac.ev} - ${o.mac.dep} (${o.mac.tarih})`, "🔍 İddaa Anomali tahmini"];
-  if (o.ms) s.push(`MS: ${o.ms.secim.ad} @${oran(o.ms.secim.oran)} (${yuzde(o.ms.secim.p)})`);
+  const u = (x) => (x && x.uyum === false ? " ⚠" : x && x.uyum ? " ✓" : "");
+  if (o.banko) s.push(`🛡️ En sağlam: ${o.banko.ad} @${oran(o.banko.oran)}`);
+  if (o.ms) s.push(`MS: ${o.ms.secim.ad} @${oran(o.ms.secim.oran)} (${yuzde(o.ms.secim.p)})${u(o.ms.secim)}`);
   if (o.iyms && o.iyms.liste[0]) s.push(`İY/MS: ${o.iyms.liste[0].ad} @${oran(o.iyms.liste[0].oran)}`);
-  if (o.au) s.push(`Alt/Üst: ${o.au.secim.ad} @${oran(o.au.secim.oran)} (${yuzde(o.au.secim.p)})`);
-  if (o.kg) s.push(`KG: ${o.kg.secim.ad} @${oran(o.kg.secim.oran)} (${yuzde(o.kg.secim.p)})`);
+  if (o.au) s.push(`Alt/Üst: ${o.au.secim.ad} @${oran(o.au.secim.oran)} (${yuzde(o.au.secim.p_ortak || o.au.secim.p)})${u(o.au.secim)}`);
+  if (o.kg) s.push(`KG: ${o.kg.secim.ad} @${oran(o.kg.secim.oran)} (${yuzde(o.kg.secim.p_ortak || o.kg.secim.p)})${u(o.kg.secim)}`);
   if (o.skor) s.push(`Skor: ${o.skor.tahmin}`);
   const t = o.anomali && o.anomali.tarama;
   if (t) s.push(`⚡ ${((t.ikili + t.uclu + t.dortlu) / 1e6).toFixed(1)} milyon kombinasyon tarandı`);

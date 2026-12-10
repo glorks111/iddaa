@@ -185,3 +185,20 @@ details.detay[open] > summary::after { content:"－"; }
 .md td:first-child, .md td:nth-child(2) { white-space:normal; min-width:110px; }
 .iskelet { height:64px; border-radius:14px; margin:8px 12px; background:linear-gradient(90deg,var(--kart) 0%,var(--kart2) 50%,var(--kart) 100%); background-size:200% 100%; animation:parla 1.2s infinite; }
 @keyframes parla { to { background-position:-200% 0; } }
+
+.gecmis-satir { margin-top:8px; font-size:12.5px; color:var(--soluk); display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.gecmis-satir b { color:var(--yazi); }
+.rozet { font-size:11px; font-weight:800; padding:2px 8px; border-radius:999px; }
+.rozet.uyum { background:rgba(34,197,94,.16); color:#86efac; }
+.rozet.celiski { background:rgba(244,63,94,.16); color:#fda4af; }
+.cubuk { position:relative; }
+.cubuk i { position:absolute; top:-3px; width:2px; height:15px; background:#fff; border-radius:1px; transform:translateX(-1px); }
+.cubuk-satir.g { grid-template-columns:70px 1fr 44px; }
+.banko { border-radius:16px; padding:14px; margin-bottom:10px; background:linear-gradient(135deg, rgba(34,197,94,.22), rgba(14,165,233,.16)); border:1px solid rgba(34,197,94,.5); }
+.banko.yok { background:var(--kart); border-color:var(--cizgi); }
+.soluk { color:var(--soluk); font-size:11px; }
+.ornekler { margin-top:10px; }
+.ornekler div { display:grid; grid-template-columns:1fr auto; gap:0 8px; padding:7px 0; border-top:1px dashed var(--cizgi); font-size:12.5px; }
+.ornekler .soluk { grid-column:1 / 3; }
+.ornekler b { grid-row:2; grid-column:2; font-size:14px; text-align:right; }
+.ornekler small { grid-column:2; color:var(--soluk); text-align:right; font-size:11px; }

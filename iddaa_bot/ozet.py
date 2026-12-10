@@ -1,4 +1,5 @@
 """Uygulama ekranı için yapılandırılmış özet: beş tahmin + öne çıkan anomaliler (JSON'a çevrilebilir)."""
+from . import gecmis as G
 from .model import GOL, KORNER, KART
 
 
@@ -123,6 +124,15 @@ def ozet_verisi(a):
         sonuc["skor"] = {"tahmin": f"{tahmin[0]}-{tahmin[1]}", "p": round(pv[tahmin], 4),
                          "oran": round(s.oran, 2) if s else None, "aciklama": aciklama, "liste": liste}
 
+    # ---------------------------------------------- geçmişte benzer oranlı maçlar
+    if pg is not None:
+        try:
+            g = G.mac_icin(p_ms["1"], p_ms["0"], p_ms["2"], float(pg[T > 2.5].sum()))
+        except Exception:  # noqa: BLE001
+            g = None
+        if g:
+            _gecmis_bagla(sonuc, g, S, bul, d)
+
     # ---------------------------------------------- öne çıkan anomaliler
     aday = [s for s in S if s.p_adil and s.p_model >= 0.03 and not s.sonuc.get("yaklasik")]
     deger = sorted([s for s in aday if s.p_model >= 0.2], key=lambda s: -(s.oran * s.p_model))[:4]
@@ -151,3 +161,104 @@ def ozet_verisi(a):
         "tarama": {"ikili": k.get("ikili", 0), "uclu": k.get("uclu", 0), "dortlu": k.get("dortlu", 0)},
     }
     return sonuc
+
+
+def _gecmis_bagla(sonuc, g, S, bul, d):
+    """Beş tahmine geçmiş benzer maçların gerçek sonuçlarını ekler: p_gecmis, p_ortak, uyum."""
+    n = g["n"]
+
+    def isaretle(x, p_model, p_gec, p_ortak=None):
+        if not x:
+            return
+        x["p_gecmis"] = round(float(p_gec), 4)
+        x["p_ortak"] = round(float(p_model if p_ortak is None else p_ortak), 4)
+        x["uyum"] = bool((p_gec >= 0.5) == (x["p_ortak"] >= 0.5)) if p_ortak is not None or p_model is not None else None
+
+    # MS: geçmiş düzeltmesi uygulanmaz (geri testte iyileştirmedi); uyum = geçmişte en sık sonuç aynı mı
+    ms = sonuc.get("ms")
+    if ms:
+        sec = ms["secim"]["ad"]
+        emp = {k: g["ms"][k]["p"] for k in ("1", "0", "2")}
+        ms["gecmis"] = {k: round(v, 4) for k, v in emp.items()}
+        ms["secim"]["p_gecmis"] = round(emp[sec], 4)
+        ms["secim"]["p_ortak"] = ms["secim"]["p"]
+        ms["secim"]["uyum"] = max(emp, key=emp.get) == sec
+        if ms.get("guvenli"):
+            a, b = ms["guvenli"]["ad"].split("-")
+            ms["guvenli"]["p_gecmis"] = round(emp[a] + emp[b], 4)
+            ms["guvenli"]["p_ortak"] = ms["guvenli"]["p"]
+            ms["guvenli"]["uyum"] = True
+    # Alt/Üst: 2.5'te küçük piyasa-sapması düzeltmesi; taraf ortak olasılığa göre
+    au = sonuc.get("au")
+    if au:
+        pu_model = next(c["ust"] for c in au["cizgiler"] if c["cizgi"] == 2.5)
+        pu = min(max(pu_model + g["duzeltme"]["u25"], 0.01), 0.99)
+        ust = pu >= 0.5
+        s25 = bul(101, "2.5 Üst" if ust else "2.5 Alt", 2.5)
+        p_sec = pu if ust else 1 - pu
+        p_gec = g["au"]["2.5"]["p"] if ust else 1 - g["au"]["2.5"]["p"]
+        au["secim"] = d(s25, pu_model if ust else 1 - pu_model) if s25 else {"ad": "2.5 Üst" if ust else "2.5 Alt",
+                                                                           "p": round(p_sec, 4)}
+        au["secim"]["p_ortak"] = round(p_sec, 4)
+        au["secim"]["p_gecmis"] = round(p_gec, 4)
+        au["secim"]["uyum"] = (g["au"]["2.5"]["p"] >= 0.5) == ust
+        for c in au["cizgiler"]:
+            c["gecmis"] = round(g["au"][str(c["cizgi"])]["p"], 4)
+    # KG: model ile geçmiş eşit ağırlık
+    kg = sonuc.get("kg")
+    if kg:
+        p_ortak = (kg["p_var"] + g["kg"]["p"]) / 2
+        var = p_ortak >= 0.5
+        s_kg = bul(89, "KG Var" if var else "KG Yok")
+        p_mod = kg["p_var"] if var else 1 - kg["p_var"]
+        kg["secim"] = d(s_kg, p_mod) if s_kg else {"ad": "KG Var" if var else "KG Yok", "p": round(p_mod, 4)}
+        kg["secim"]["p_ortak"] = round(p_ortak if var else 1 - p_ortak, 4)
+        kg["secim"]["p_gecmis"] = round(g["kg"]["p"] if var else 1 - g["kg"]["p"], 4)
+        kg["secim"]["uyum"] = (g["kg"]["p"] >= 0.5) == var
+        kg["p_gecmis"] = round(g["kg"]["p"], 4)
+    # İY/MS ve skor: geçmiş frekansları
+    iyms = sonuc.get("iyms")
+    if iyms:
+        for x in iyms["liste"]:
+            x["p_gecmis"] = round(g["iyms"][x["ad"]]["p"], 4) if x["ad"] in g["iyms"] else None
+        iyms["gecmis_en"] = sorted(({"ad": k, "p": round(v["p"], 4)} for k, v in g["iyms"].items()),
+                                   key=lambda x: -x["p"])[:3]
+    sk = sonuc.get("skor")
+    if sk:
+        emp = {x["skor"]: x["p"] for x in g["skor"]}
+        for x in sk["liste"]:
+            x["p_gecmis"] = round(emp.get(x["skor"], 0.0), 4)
+            x["p_ortak"] = round((x["p"] + x["p_gecmis"]) / 2, 4)
+        sk["p_gecmis"] = round(emp.get(sk["tahmin"], 0.0), 4)
+        sk["gecmis_en"] = [{"skor": x["skor"], "p": round(x["p"], 4)} for x in g["skor"][:5]]
+
+    # En sağlam seçim: model ve geçmiş uyumlu, ortak olasılığı en yüksek, oranı 1.20 ve üstü
+    adaylar = []
+    for ad, x in (("MS", ms and ms["secim"]), ("Çifte Şans", ms and ms.get("guvenli")), ("Alt/Üst", au and au["secim"]),
+                  ("KG", kg and kg["secim"])):
+        if x and x.get("oran") and x.get("uyum") and x["oran"] >= 1.2:
+            adaylar.append({"tur": ad, **x})
+    for c in (1.5, 3.5):
+        for yon in ("Üst", "Alt"):
+            s = bul(101, f"{c} {yon}", c)
+            if not s or s.oran < 1.2:
+                continue
+            p_gec = g["au"][str(c)]["p"] if yon == "Üst" else 1 - g["au"][str(c)]["p"]
+            if (p_gec >= 0.5) and s.p_model >= 0.5:
+                x = d(s)
+                x.update({"p_gecmis": round(p_gec, 4), "p_ortak": x["p"], "uyum": True})
+                adaylar.append({"tur": "Alt/Üst", **x})
+    if adaylar:
+        en = max(adaylar, key=lambda x: (x["p_ortak"] + x["p_gecmis"]) / 2)
+        if (en["p_ortak"] + en["p_gecmis"]) / 2 >= 0.6:
+            sonuc["banko"] = en
+
+    sonuc["gecmis"] = {
+        "n": n, "toplam": g["toplam_mac"], "yaricap": round(g["yaricap"], 2), "olusturma": g["olusturma"],
+        "ms": {k: round(v["p"], 4) for k, v in g["ms"].items()},
+        "ms_beklenen": {k: round(g["imp"][k], 4) for k in ("1", "0", "2")},
+        "au": {k: round(v["p"], 4) for k, v in g["au"].items()},
+        "kg": round(g["kg"]["p"], 4), "iy_au": {k: round(v["p"], 4) for k, v in g["iy_au"].items()},
+        "skor": [{"skor": x["skor"], "p": round(x["p"], 4)} for x in g["skor"]],
+        "korner": g["korner"], "kart": g["kart"], "ornek": g["ornek"],
+    }

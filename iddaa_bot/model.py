@@ -10,7 +10,12 @@ Her iki model de bütün olası maç durumlarını (ızgara) ve olasılıkların
 pazar sonuçları bu ızgara üzerinde mantıksal maskelerdir.
 """
 import numpy as np
-from scipy.stats import poisson, nbinom
+from scipy.special import gammaln
+
+
+def _poisson(r, lam):
+    lam = max(float(lam), 1e-12)
+    return np.exp(r * np.log(lam) - lam - gammaln(r + 1))
 
 
 class Izgara:
@@ -44,10 +49,10 @@ def _dc_tau(H, A, l1, l2, rho):
 
 def gol_olasiliklari(lam_ev, lam_dep, f, rho, g=GOL):
     r = np.arange(g.n)
-    pe1 = poisson.pmf(r, lam_ev * f)
-    pd1 = poisson.pmf(r, lam_dep * f)
-    pe2 = poisson.pmf(r, lam_ev * (1 - f))
-    pd2 = poisson.pmf(r, lam_dep * (1 - f))
+    pe1 = _poisson(r, lam_ev * f)
+    pd1 = _poisson(r, lam_dep * f)
+    pe2 = _poisson(r, lam_ev * (1 - f))
+    pd2 = _poisson(r, lam_dep * (1 - f))
     p = pe1[g.h1] * pd1[g.a1] * pe2[g.h2] * pd2[g.a2]
     p = p * _dc_tau(g.H, g.A, lam_ev, lam_dep, rho)
     return p / p.sum()
@@ -55,8 +60,10 @@ def gol_olasiliklari(lam_ev, lam_dep, f, rho, g=GOL):
 
 def _nb(r, mu, k):
     # k büyüdükçe Poisson'a yaklaşır; varyans = mu + mu^2/k
-    k = max(k, 1e-3)
-    return nbinom.pmf(r, k, k / (k + mu))
+    k = max(float(k), 1e-3)
+    mu = max(float(mu), 1e-12)
+    # nbinom(n=k, p=k/(k+mu))
+    return np.exp(gammaln(r + k) - gammaln(k) - gammaln(r + 1) + k * np.log(k / (k + mu)) + r * np.log(mu / (k + mu)))
 
 
 def korner_olasiliklari(mu_ev, mu_dep, f, k, g=KORNER):

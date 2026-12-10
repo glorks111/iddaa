@@ -122,6 +122,97 @@ def _bes_tahmin(a, w):
     w("")
 
 
+def _isaret(x):
+    if not x or x.get("uyum") is None:
+        return ""
+    return "✓" if x["uyum"] else "⚠ çelişki"
+
+
+def _gecmis_kontrol(a, w):
+    """Beş tahminin geçmişte benzer oranlı maçlardaki karşılığı (özet bölümü)."""
+    from .ozet import ozet_verisi
+    try:
+        o = ozet_verisi(a)
+    except Exception:  # noqa: BLE001
+        return
+    a["_ozet"] = o
+    g = o.get("gecmis")
+    if not g:
+        return
+    par = []
+    if o.get("ms"):
+        x = o["ms"]["secim"]
+        par.append(f"MS {x['ad']} geçmişte %{100 * x['p_gecmis']:.0f} {_isaret(x)}")
+    if o.get("au"):
+        x = o["au"]["secim"]
+        par.append(f"{x['ad']} %{100 * x['p_gecmis']:.0f} {_isaret(x)}")
+    if o.get("kg"):
+        x = o["kg"]["secim"]
+        par.append(f"{x['ad']} %{100 * x['p_gecmis']:.0f} {_isaret(x)}")
+    if o.get("skor"):
+        par.append("en sık skorlar " + ", ".join(f"{x['skor']} %{100 * x['p']:.0f}" for x in g["skor"][:3]))
+    toplam = f"{g['toplam']:,}".replace(",", ".")
+    w(f"**Geçmiş kontrolü** ({g['n']} benzer oranlı maç, toplam {toplam} maçlık veritabanı): " + " · ".join(par))
+    b = o.get("banko")
+    if b:
+        w(f"- **En sağlam seçim:** {b['tur']} **{b['ad']} @{b['oran']:.2f}** (model %{100 * b['p_ortak']:.0f}, "
+          f"geçmiş %{100 * b['p_gecmis']:.0f})")
+    else:
+        w("- **En sağlam seçim:** bu maçta model ve geçmişin birlikte %60'ın üstünde verdiği 1.20+ oranlı seçim yok "
+          "(sıkı maç).")
+    celiski = [x["ad"] for x in (o.get("ms", {}).get("secim"), o.get("au", {}).get("secim"), o.get("kg", {}).get("secim"))
+               if x and x.get("uyum") is False]
+    if celiski:
+        w(f"- ⚠ Model ile geçmişin çeliştiği tahmin(ler): {', '.join(celiski)}. Geri testte çelişkili tahminler "
+          "yazı-tura seviyesinde tuttu; bunları kupona koyma.")
+    w("")
+
+
+def _gecmis_bolumu(a, w):
+    o = a.get("_ozet")
+    g = o and o.get("gecmis")
+    if not g:
+        return
+    w("## 8. Geçmişte bu oranlarla oynanan maçlar")
+    toplam = f"{g['toplam']:,}".replace(",", ".")
+    w(f"Kâr payı ayıklanmış 1-X-2 ve 2.5 Üst olasılıkları bu maça en yakın **{g['n']}** maç "
+      f"(22 Avrupa ligi, 2012'den bugüne {toplam} maç; kaynak football-data.co.uk, kapanış oranları). "
+      + "`Oranların öngördüğü` = o maçların kendi oranlarının ortalama olasılığı; `Gerçekleşen` = sahada olan.")
+    w("")
+    w("| Olay | Bu maç (model) | Benzer maçlarda gerçekleşen | Oranların öngördüğü |")
+    w("|---|---|---|---|")
+    ms = o.get("ms")
+    if ms:
+        for k, ad in (("1", "MS 1"), ("0", "MS X"), ("2", "MS 2")):
+            w(f"| {ad} | {_y(ms['olasilik'][k])} | {_y(g['ms'][k])} | {_y(g['ms_beklenen'][k])} |")
+    au = o.get("au")
+    if au:
+        for c in au["cizgiler"]:
+            if c["cizgi"] >= 1.5:
+                w(f"| {c['cizgi']} Üst | {_y(c['ust'])} | {_y(g['au'][str(c['cizgi'])])} | - |")
+    if o.get("kg"):
+        w(f"| KG Var | {_y(o['kg']['p_var'])} | {_y(g['kg'])} | - |")
+    w(f"| İY 0.5 Üst | - | {_y(g['iy_au']['0.5'])} | - |")
+    if g.get("korner"):
+        w(f"| Korner 9.5 Üst | - | {_y(g['korner']['9.5'])} (ort. {g['korner']['ort']:.1f}) | - |")
+    if g.get("kart"):
+        w(f"| Kart 4.5 Üst (sarı) | - | {_y(g['kart']['4.5'])} (ort. {g['kart']['ort']:.1f}) | - |")
+    w("")
+    w("En sık skorlar: " + " · ".join(f"{x['skor']} {_y(x['p'])}" for x in g["skor"][:6]))
+    w("")
+    w("**Oranları bu maça en çok benzeyen maçlar**")
+    w("| Tarih | Lig | Maç | 1-X-2 (adil) | İY | MS |")
+    w("|---|---|---|---|---|---|")
+    for x in g["ornek"]:
+        w(f"| {x['tarih']} | {x['lig']} | {x['ev']} - {x['dep']} | {' / '.join(f'{v:.2f}' for v in x['oran'])} | "
+          f"{x['iy']} | **{x['skor']}** |")
+    w("")
+    w("> Geri test (2023 sonrası 4000 maç, benzerler yalnız daha eski sezonlardan): model ile geçmişin aynı tarafı "
+      "gösterdiği tahminler MS favoride %52.6, 2.5 Alt/Üst'te %58.5, KG'de %57.0 tuttu; çeliştiği tahminler "
+      "%40.8 / %49.5 / %52.1. Kapanış oranları verimlidir: geçmiş, MS olasılığını iyileştirmez, yalnız onay verir.")
+    w("")
+
+
 def rapor(a, en_cok=15):
     m = a["mac"]
     gp, kp, ctx = a["gp"], a["kp"], a["ctx"]
@@ -147,6 +238,7 @@ def rapor(a, en_cok=15):
            f"(%{100 * max(float(ctx['pk'][KORNER.T > 9.5].sum()), 1 - float(ctx['pk'][KORNER.T > 9.5].sum())):.0f})" if kp else ""))
         w("")
         _bes_tahmin(a, w)
+        _gecmis_kontrol(a, w)
 
     # ------------------------------------------------ modelin okuduğu maç
     w("## 1. Oranların birlikte anlattığı maç")
@@ -369,6 +461,7 @@ def rapor(a, en_cok=15):
     w("> Not: Model sitenin kendi oranlarından türetilir; sitenin bilmediği bir bilgiyi (sakatlık, kadro) bilmez. "
       "Beklenen getirisi pozitif seçenek nadirdir; anomaliler 'sitenin kendi içinde tutarsız olduğu yer'dir, kesin sonuç değildir.")
     w("")
+    _gecmis_bolumu(a, w)
     if a["atlanan"]:
         w("<details><summary>Modele bağlanamayan pazarlar</summary>\n")
         for ad, neden in a["atlanan"]:

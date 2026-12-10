@@ -1,0 +1,143 @@
+"""Geçmişte benzer oranlarla oynanmış maçlar (football-data.co.uk, 22 lig, 2012'den bugüne ~110 bin maç).
+
+Bir maçın kâr payı ayıklanmış 1-X-2 ve 2.5 Üst olasılıklarına en yakın K geçmiş maç bulunur. Bunların
+gerçek sonuç dağılımı (MS, İY/MS, Alt/Üst, KG, skor, korner) çıkarılır ve aynı maçların KENDİ oranlarının
+öngördüğü olasılıkla karşılaştırılır: fark, piyasanın bu oran profilinde sistematik olarak yanıldığı yerdir.
+"""
+import gzip
+import json
+import math
+import os
+
+import numpy as np
+
+DOSYA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "gecmis.json.gz")
+_DB = None
+
+# uzaklık ölçeği: 1-X-2 olasılıkları ve 2.5 Üst olasılığı bu kadar farklıysa "1 birim" uzak sayılır
+OLCEK = np.array([0.03, 0.03, 0.04])
+K_VARSAYILAN = 500
+# Geri test (2023 sonrası 4000 maç, benzerler yalnız 2023 öncesinden): MS'te geçmiş düzeltmesi log-kaybı
+# iyileştirmedi (kapanış oranları zaten verimli) -> MS'e düzeltme uygulanmaz, yalnız bilgi/onay olarak gösterilir.
+# 2.5 Alt/Üst'te küçük iyileşme: N0=300. KG'de benzer maçların gerçek oranı Poisson tahmininden belirgin iyi
+# (log-kayıp 0.706 -> 0.684): KG ve skorlarda model ile geçmiş eşit ağırlıkla birleştirilir.
+N0 = 300
+
+
+def yukle(yol=None):
+    global _DB
+    if _DB is not None and yol is None:
+        return _DB
+    yol = yol or DOSYA
+    if not os.path.exists(yol):
+        return None
+    with gzip.open(yol, "rt", encoding="utf-8") as f:
+        ham = json.load(f)
+    s = ham["sutun"]
+    db = {k: np.array(v) for k, v in s.items()}
+    for k in ("p1", "p0", "p2", "pu"):
+        db[k] = db[k] / 10000.0
+    db["X"] = np.stack([db["p1"], db["p2"], db["pu"]], 1) / OLCEK
+    db["ligler"], db["takimlar"], db["olusturma"] = ham["ligler"], ham["takimlar"], ham.get("olusturma", "")
+    db["n"] = len(db["t"])
+    _DB = db
+    return db
+
+
+def benzerler(p1, p2, pu, k=K_VARSAYILAN, maske=None, db=None):
+    db = db or yukle()
+    x = np.array([p1, p2, pu]) / OLCEK
+    X = db["X"] if maske is None else db["X"][maske]
+    d = np.sqrt(((X - x) ** 2).sum(1))
+    k = min(k, len(d))
+    idx = np.argpartition(d, k - 1)[:k]
+    idx = idx[np.argsort(d[idx])]
+    if maske is not None:
+        idx = np.flatnonzero(maske)[idx]
+    return idx, float(np.sqrt(((db["X"][idx] - x) ** 2).sum(1)).max())
+
+
+def _wilson(k, n, z=1.645):
+    if n == 0:
+        return (0.0, 1.0)
+    p = k / n
+    a = z * z / n
+    m = (p + a / 2) / (1 + a)
+    h = z * math.sqrt(p * (1 - p) / n + a / (4 * n)) / (1 + a)
+    return (max(0.0, m - h), min(1.0, m + h))
+
+
+def istatistik(idx, db=None):
+    db = db or yukle()
+    n = len(idx)
+    fh, fa, hh, ha = db["fh"][idx], db["fa"][idx], db["hh"][idx], db["ha"][idx]
+
+    def oran(maske):
+        k = int(maske.sum())
+        return {"p": k / n, "k": k, "aralik": _wilson(k, n)}
+
+    ms = {"1": oran(fh > fa), "0": oran(fh == fa), "2": oran(fh < fa)}
+    imp = {"1": float(db["p1"][idx].mean()), "0": float(db["p0"][idx].mean()), "2": float(db["p2"][idx].mean()),
+           "u25": float(db["pu"][idx].mean())}
+    tot = fh + fa
+    au = {f"{c}": oran(tot > c) for c in (0.5, 1.5, 2.5, 3.5, 4.5)}
+    kg = oran((fh > 0) & (fa > 0))
+    iy = np.where(hh > ha, "1", np.where(hh == ha, "0", "2"))
+    msr = np.where(fh > fa, "1", np.where(fh == fa, "0", "2"))
+    iyms = {}
+    for a in "102":
+        for b in "102":
+            iyms[f"{a}/{b}"] = oran((iy == a) & (msr == b))
+    skor = {}
+    for h, a in zip(fh, fa):
+        key = f"{h}-{a}" if h <= 5 and a <= 5 else "diğer"
+        skor[key] = skor.get(key, 0) + 1
+    skor = sorted(({"skor": k, "p": v / n} for k, v in skor.items()), key=lambda x: -x["p"])[:8]
+    iy_au = {"0.5": oran((hh + ha) > 0.5), "1.5": oran((hh + ha) > 1.5)}
+    ck = (db["ce"][idx] >= 0) & (db["cd"][idx] >= 0)
+    korner = None
+    if ck.sum() >= 50:
+        ct = (db["ce"][idx] + db["cd"][idx])[ck]
+        korner = {"n": int(ck.sum()), "ort": float(ct.mean()),
+                  **{f"{c}": float((ct > c).mean()) for c in (8.5, 9.5, 10.5)}}
+    yk = (db["ye"][idx] >= 0) & (db["yd"][idx] >= 0)
+    kart = None
+    if yk.sum() >= 50:
+        yt = (db["ye"][idx] + db["yd"][idx])[yk]
+        kart = {"n": int(yk.sum()), "ort": float(yt.mean()), **{f"{c}": float((yt > c).mean()) for c in (3.5, 4.5)}}
+    return {"n": n, "ms": ms, "imp": imp, "au": au, "kg": kg, "iyms": iyms, "skor": skor, "iy_au": iy_au,
+            "korner": korner, "kart": kart}
+
+
+def duzeltme(gercek, beklenen, n, n0=N0):
+    """Piyasanın bu profildeki sistematik sapması, örnek büyüklüğüne göre büzülerek."""
+    return (gercek - beklenen) * n / (n + n0)
+
+
+def ornek_maclar(idx, adet=8, db=None):
+    db = db or yukle()
+    out = []
+    for i in idx[:adet]:
+        t = int(db["t"][i])
+        out.append({"tarih": f"{t % 100:02d}.{t // 100 % 100:02d}.{t // 10000}", "lig": db["ligler"][db["l"][i]],
+                    "ev": db["takimlar"][db["e"][i]], "dep": db["takimlar"][db["d"][i]],
+                    "skor": f"{int(db['fh'][i])}-{int(db['fa'][i])}", "iy": f"{db['hh'][i]}-{db['ha'][i]}",
+                    "oran": [round(float(1 / max(db["p1"][i], 1e-3)), 2), round(float(1 / max(db["p0"][i], 1e-3)), 2),
+                             round(float(1 / max(db["p2"][i], 1e-3)), 2)]})
+    return out
+
+
+def mac_icin(p1, p0, p2, pu, k=K_VARSAYILAN):
+    """Analiz için: benzer maçların istatistiği + MS ve 2.5 Üst için piyasa sapması düzeltmesi."""
+    db = yukle()
+    if db is None:
+        return None
+    idx, yaricap = benzerler(p1, p2, pu, k)
+    st = istatistik(idx, db)
+    n = st["n"]
+    st["duzeltme"] = {"u25": duzeltme(st["au"]["2.5"]["p"], st["imp"]["u25"], n)}
+    st["yaricap"] = yaricap
+    st["ornek"] = ornek_maclar(idx, 8, db)
+    st["toplam_mac"] = int(db["n"])
+    st["olusturma"] = db["olusturma"]
+    return st

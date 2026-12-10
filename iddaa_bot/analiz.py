@@ -182,6 +182,7 @@ def analiz_et(mac):
         pa, ka, f, x0, sinir = UZAY[uzay]
         if ctx[ka] is None:
             continue
+        adaylar = []
         for grp in grps:
             if not grp[0].tam or grp[0].p_model is None:
                 continue
@@ -192,8 +193,18 @@ def analiz_et(mac):
             bilgi = _bilgi_turu(grp, uzay)
             if any(b and not any(_bilgi_turu(g, uzay)[i] for g in digerleri) for i, b in enumerate(bilgi)):
                 continue
-            r = minimize(kayip(uzay, grps, ctx, haric=grp), x0=list(ctx[ka]), method="L-BFGS-B", bounds=sinir)
-            c2 = ctx_uzay(uzay, r.x, ctx)
+            adaylar.append(grp)
+        if not adaylar:
+            continue
+        # Hızlı yol: her pazarı çıkarıp baştan uydurmak yerine, tam uyumun etrafında pazar başına
+        # kayıp türevlerini bir kez hesaplayıp tek Newton adımıyla "o pazar olmasaydı" parametrelerini bul.
+        tahmin = _loo_newton(uzay, grps, adaylar, ctx, UZAY, ctx_uzay) if LOO_HIZLI else {}
+        for grp in adaylar:
+            x2 = tahmin.get(id(grp))
+            if x2 is None:
+                r = minimize(kayip(uzay, grps, ctx, haric=grp), x0=list(ctx[ka]), method="L-BFGS-B", bounds=sinir)
+                x2 = r.x
+            c2 = ctx_uzay(uzay, x2, ctx)
             for s in grp:
                 s.p_model = s.sonuc["fn"](c2)
 
@@ -233,6 +244,85 @@ def analiz_et(mac):
 
 
 _BILGI_ON = {}
+
+
+LOO_HIZLI = True
+
+
+def _loo_newton(uzay, grps, adaylar, ctx, UZAY, ctx_uzay):
+    """Her aday pazar için 'o pazar hariç' parametre tahmini: x_g = x* + H_(-g)^-1 · ∇L_g(x*) (sınırdaki
+    parametreler sabit tutulur). Pazar başına kayıplar tek bir olasılık ızgarasından vektörel hesaplanır."""
+    pa, ka, f, _, sinir = UZAY[uzay]
+    xs = np.array(ctx[ka], float)
+    tam = [g for g in grps if g[0].tam]
+    gi = {id(g): i for i, g in enumerate(tam)}
+    maskeli, maske_grup, w, digerleri = [], [], [], []
+    for i, g in enumerate(tam):
+        for s in g:
+            if s.sonuc.get("maske") is not None:
+                maskeli.append(s.sonuc["maske"])
+                maske_grup.append(i)
+                w.append(s.p_adil)
+            else:
+                digerleri.append((i, s))
+    M = np.stack(maskeli).astype(np.float64) if maskeli else None
+    w = np.array(w)
+    maske_grup = np.array(maske_grup, int)
+
+    def kayiplar(x):
+        c = ctx_uzay(uzay, x, ctx)
+        out = np.zeros(len(tam))
+        if M is not None:
+            q = np.maximum(M @ c[pa], 1e-12)
+            np.add.at(out, maske_grup, w * np.log(np.maximum(w, 1e-12) / q))
+        for i, s in digerleri:
+            pm = max(s.sonuc["fn"](c), 1e-12)
+            out[i] += s.p_adil * math.log(max(s.p_adil, 1e-12) / pm)
+        return out
+
+    lo = np.array([b[0] for b in sinir], float)
+    hi = np.array([b[1] for b in sinir], float)
+    h = 1e-3 * np.maximum(np.abs(xs), 0.1)
+    serbest = [i for i in range(len(xs)) if xs[i] - 2 * h[i] > lo[i] and xs[i] + 2 * h[i] < hi[i]]
+    n = len(serbest)
+    if n == 0:
+        return {}
+    E = np.eye(len(xs))
+    L0 = kayiplar(xs)
+    G = np.zeros((len(tam), n))
+    Hs = np.zeros((len(tam), n, n))
+    arti, eksi = {}, {}
+    for a, i in enumerate(serbest):
+        arti[a] = kayiplar(xs + h[i] * E[i])
+        eksi[a] = kayiplar(xs - h[i] * E[i])
+        G[:, a] = (arti[a] - eksi[a]) / (2 * h[i])
+        Hs[:, a, a] = (arti[a] - 2 * L0 + eksi[a]) / h[i] ** 2
+    for a in range(n):
+        for b in range(a + 1, n):
+            i, j = serbest[a], serbest[b]
+            pp = kayiplar(xs + h[i] * E[i] + h[j] * E[j])
+            pm = kayiplar(xs + h[i] * E[i] - h[j] * E[j])
+            mp = kayiplar(xs - h[i] * E[i] + h[j] * E[j])
+            mm = kayiplar(xs - h[i] * E[i] - h[j] * E[j])
+            Hs[:, a, b] = Hs[:, b, a] = (pp - pm - mp + mm) / (4 * h[i] * h[j])
+    Gt, Ht = G.sum(0), Hs.sum(0)
+    sonuc = {}
+    for grp in adaylar:
+        k = gi[id(grp)]
+        Hr = Ht - Hs[k]
+        try:
+            ozd = np.linalg.eigvalsh(Hr)
+            if ozd.min() <= 1e-9 * max(ozd.max(), 1e-12):
+                continue  # o pazar olmadan model belirsiz: tam uydurmaya bırak
+            adim = -np.linalg.solve(Hr, Gt - G[k])
+        except np.linalg.LinAlgError:
+            continue
+        x2 = xs.copy()
+        x2[serbest] += adim
+        if np.any(x2 < lo) or np.any(x2 > hi) or np.any(np.abs(adim) > 0.25 * np.maximum(np.abs(xs[serbest]), 0.2)):
+            continue  # büyük kayma: Newton adımı güvenilmez, tam uydurmaya bırak
+        sonuc[id(grp)] = x2
+    return sonuc
 
 
 def _bilgi_turu(grp, uzay):

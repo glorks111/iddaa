@@ -27,7 +27,7 @@ def calistir(link, dosyalar_json):
     try:
         a = analiz_et(mac)
         md = rapor(a)
-        oz = ozet_verisi(a)
+        oz = a.get("_ozet") or ozet_verisi(a)
     except Exception:  # noqa: BLE001
         return json.dumps({"hata": "Analiz sırasında hata:\n" + traceback.format_exc()[-1500:]})
     return json.dumps({"no": no, "baslik": f"{mac['ev']} - {mac['dep']}", "tarih": mac.get("tarih", ""),

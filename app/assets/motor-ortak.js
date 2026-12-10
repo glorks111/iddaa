@@ -6,8 +6,12 @@ async function motorKur(kok, ilerleme) {
   await p.loadPackage(["numpy", "scipy"]);
   const liste = await (await fetch(kok + "py/liste.json")).json();
   p.FS.mkdirTree("/app/iddaa_bot");
+  p.FS.mkdirTree("/app/data");
   p.FS.mkdirTree("/veri");
-  for (const ad of liste) p.FS.writeFile("/app/" + ad, await (await fetch(kok + "py/" + ad)).text());
+  for (const ad of liste) {
+    const r = await fetch(kok + "py/" + ad);
+    p.FS.writeFile("/app/" + ad, ad.endsWith(".gz") ? new Uint8Array(await r.arrayBuffer()) : await r.text());
+  }
   p.FS.writeFile("/app/motor.py", await (await fetch(kok + "motor.py")).text());
   p.runPython("import sys; sys.path.insert(0, '/app'); import motor");
   return p;

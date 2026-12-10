@@ -37,11 +37,12 @@ PY
 
 # 2) assets
 rm -rf "$OUT"
-mkdir -p "$OUT/assets/pyodide" "$OUT/assets/py/iddaa_bot" "$OUT/classes"
+mkdir -p "$OUT/assets/pyodide" "$OUT/assets/py/iddaa_bot" "$OUT/assets/py/data" "$OUT/classes"
 cp app/assets/* "$OUT/assets/"
 cp "$INDIR"/* "$OUT/assets/pyodide/"
 cp iddaa_bot/*.py "$OUT/assets/py/iddaa_bot/"
-(cd "$OUT/assets/py" && python3 -c "import glob,json;print(json.dumps(sorted(glob.glob('iddaa_bot/*.py'))))" > liste.json)
+cp data/gecmis.json.gz "$OUT/assets/py/data/"
+(cd "$OUT/assets/py" && python3 -c "import glob,json;print(json.dumps(sorted(glob.glob('iddaa_bot/*.py'))+sorted(glob.glob('data/*.gz'))))" > liste.json)
 
 # 3) derleme
 javac -nowarn --release 8 -classpath "$PLAT" -d "$OUT/classes" app/src/com/iddaa/anomali/*.java 2>&1 | grep -v "bootstrap classpath\|source value 8\|target value 8\|To suppress warnings\|^[0-9]* warning" || true
@@ -50,7 +51,7 @@ ls "$OUT"/classes/com/iddaa/anomali/MainActivity.class >/dev/null
 "$BT/aapt2" compile --dir app/res -o "$OUT/res.zip"
 "$BT/aapt2" link -o "$OUT/base.apk" -I "$PLAT" --manifest app/AndroidManifest.xml -A "$OUT/assets" "$OUT/res.zip" \
   --min-sdk-version 24 --target-sdk-version 34 --version-code "$VCODE" --version-name "$VNAME" \
-  -0 whl -0 wasm -0 zip
+  -0 whl -0 wasm -0 zip -0 gz
 (cd "$OUT" && zip -q base.apk classes.dex)
 "$BT/zipalign" -f -p 4 "$OUT/base.apk" "$OUT/hizali.apk"
 
