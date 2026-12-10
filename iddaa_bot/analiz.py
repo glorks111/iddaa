@@ -149,8 +149,19 @@ def analiz_et(mac):
         korner_pz.append(satirlar)
 
     # --- istatistik baremleri (kombo bahislerdeki şut/isabetli şut bileşenleri için de kullanılır)
-    ladder = [_ladder_analizi(pz, LADDER_ST[pz["st"]]) for pz in ladder_pz]
-    ladder = [x for x in ladder if x]
+    ladder = []
+    for pz in ladder_pz:
+        # "İY ..." baremleri (ilk yarı) ayrı bir merdiven olarak analiz edilir
+        iy = [o for o in pz["oranlar"] if (o["ad"] or "").startswith("İY ")]
+        ms = [o for o in pz["oranlar"] if not (o["ad"] or "").startswith("İY ")]
+        for parca, ek in ((ms, ""), (iy, " (İlk yarı)")):
+            if not parca:
+                continue
+            if ek:
+                parca = [{**o, "ad": o["ad"][3:]} for o in parca]
+            L_ = _ladder_analizi({**pz, "oranlar": parca}, LADDER_ST[pz["st"]] + ek)
+            if L_:
+                ladder.append(L_)
     for L_ in ladder:
         if L_.get("dagilim"):
             ctx["istat"][L_["pazar"]] = L_["dagilim"]
@@ -471,7 +482,7 @@ def _ladder_analizi(pz, isim):
     if not taraflar:
         return None
     x0 = np.array([math.log(max(m, 0.5)) for m in ort] + [math.log(20), 0.1])
-    sol = least_squares(res, x0)
+    sol = least_squares(res, x0, loss="soft_l1", f_scale=0.05)  # tek hatalı fiyat uydurmayı bozmasın
     d, marj = model(sol.x)
     satir = []
     for k_, n, o in kayit:

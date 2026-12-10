@@ -179,6 +179,9 @@ def rapor(a, en_cok=15):
         for L in a["ladder"]:
             bek = ", ".join(f"{k} {v:.1f}" for k, v in L["beklenen"].items())
             enb = max(L["satirlar"], key=lambda x: abs(x["sapma"]))
+            if abs(enb["sapma"]) >= 0.25:
+                w(f"  - ⚠️ **BÜYÜK SAPMA**: {enb['secenek']} @{enb['oran']:.2f}, diğer baremlerle tutarlı oran "
+                  f"{enb['tutarli_oran']:.2f} (model olasılığı %{100 * enb['p_model']:.0f}). Bültende fiyat hatası olabilir.")
             w(f"- **{L['pazar']}** (beklenen: {bek}) · en büyük sapma: {enb['secenek']} @{enb['oran']:.2f} "
               f"(tutarlı oran {enb['tutarli_oran']:.2f}, %{100 * enb['sapma']:+.1f})")
         w("")
