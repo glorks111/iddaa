@@ -259,6 +259,7 @@ function hakCiz() {
   const sinirsiz = d.premium || d.sinirsiz;
   const kalan = Math.max(0, d.ucretsiz - d.kullanilan);
   const cip = $("hakCip");
+  if (d.reklamAktif === false && !d.premium) { cip.classList.add("gizli"); return; }  // reklam kapalı: sınır yok
   cip.classList.remove("gizli");
   cip.className = "hak-cip" + (sinirsiz ? " premium" : kalan === 0 ? " reklam" : "");
   $("hakIkon").textContent = sinirsiz ? "👑" : kalan ? "🎟️" : "📺";

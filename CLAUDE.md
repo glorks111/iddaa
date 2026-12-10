@@ -17,3 +17,4 @@
 - Android uygulaması (app/): Gradle derlemesi (önce app/hazirla.sh). APK + Play AAB CI'da `apk` sürümüne gider.
   İş modeli (kullanıcı kararı): günde 3 maç reklamsız, sonrası her analizde ödüllü reklam (sınır yok),
   Premium aylık abonelik (`premium_aylik`) = sınırsız + reklamsız. Geçmiş/rapor saklama YOK (kullanıcı kaldırttı).
+  Reklam/hak sistemi şimdilik KAPALI (REKLAM_AKTIF=0, kullanıcı AdMob açmadı; kendisi kullanıyor). Kodu silme.

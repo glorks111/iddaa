@@ -31,6 +31,7 @@ jobs:
       # Sahip kodunun yalnızca SHA-256 özeti (kodun kendisi repoda yok); yalnızca GitHub APK'sına girer.
       SAHIP_KODU_OZETI: "dedff6dd9f63806dd30437a619decbbfc29f736dd68afe7a3bdb673ce7212f29"
       # İsteğe bağlı depo değişkenleri (Settings > Secrets and variables > Actions > Variables):
+      REKLAM_AKTIF: ${{ vars.REKLAM_AKTIF }}   # 1 = reklam + günlük 3 maç sınırı açık (şimdilik kapalı)
       ADMOB_UYGULAMA: ${{ vars.ADMOB_UYGULAMA }}
       ADMOB_ODULLU: ${{ vars.ADMOB_ODULLU }}
       PLAY_ORTAK_ANAHTAR: ${{ vars.PLAY_ORTAK_ANAHTAR }}

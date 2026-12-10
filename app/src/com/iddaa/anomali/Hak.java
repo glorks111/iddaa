@@ -72,7 +72,7 @@ public class Hak implements PurchasesUpdatedListener {
                 .enableAutoServiceReconnection()
                 .build();
         baglan();
-        if (!premiumMu()) reklamBaslat();
+        if (BuildConfig.REKLAM_AKTIF && !premiumMu()) reklamBaslat();
     }
 
     // ------------------------------------------------------------------ günlük sayaç
@@ -95,7 +95,7 @@ public class Hak implements PurchasesUpdatedListener {
 
     /** "evet" | "reklam" */
     synchronized String karar(String no) {
-        if (premiumMu()) return "evet";
+        if (!BuildConfig.REKLAM_AKTIF || premiumMu()) return "evet";
         Set<String> analiz = kume("analiz");
         if (analiz.contains(no)) return "evet";
         int n = analiz.size();
@@ -176,7 +176,7 @@ public class Hak implements PurchasesUpdatedListener {
     private void premiumYaz(boolean var, String mesaj) {
         boolean once = sp.getBoolean("premium", false);
         sp.edit().putBoolean("premium", var).apply();
-        if (!var && !premiumMu()) reklamBaslat();
+        if (BuildConfig.REKLAM_AKTIF && !var && !premiumMu()) reklamBaslat();
         if (once != var || mesaj != null) bildir(mesaj);
     }
 
@@ -224,6 +224,7 @@ public class Hak implements PurchasesUpdatedListener {
     // ------------------------------------------------------------------ ödüllü reklam (AdMob)
 
     private void reklamBaslat() {
+        if (!BuildConfig.REKLAM_AKTIF) return;
         if (reklamBaslatildi) {
             a.runOnUiThread(this::reklamYukle);
             return;
@@ -276,6 +277,7 @@ public class Hak implements PurchasesUpdatedListener {
         try {
             Set<String> analiz = kume("analiz");
             JSONObject o = new JSONObject();
+            o.put("reklamAktif", BuildConfig.REKLAM_AKTIF);
             o.put("premium", sp.getBoolean("premium", false));
             o.put("sinirsiz", sp.getBoolean("sinirsiz", false));
             o.put("ucretsiz", BuildConfig.UCRETSIZ_HAK);
@@ -316,7 +318,7 @@ public class Hak implements PurchasesUpdatedListener {
     /** Başarılı analizden sonra: ücretsiz hak sayılır ya da izlenen reklamın hakkı kullanılır. */
     @JavascriptInterface
     public synchronized void harca(String no) {
-        if (premiumMu()) return;
+        if (!BuildConfig.REKLAM_AKTIF || premiumMu()) return;
         Set<String> analiz = kume("analiz");
         if (analiz.contains(no)) return;
         if (analiz.size() < BuildConfig.UCRETSIZ_HAK) {

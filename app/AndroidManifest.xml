@@ -9,6 +9,8 @@
         android:hardwareAccelerated="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${admobUygulama}" />
+        <!-- reklam SDK'sı açılışta kendiliğinden ölçüm başlatmasın; reklam kapalıyken hiç başlatılmaz -->
+        <meta-data android:name="com.google.android.gms.ads.flag.DELAY_APP_MEASUREMENT_INIT" android:value="true" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

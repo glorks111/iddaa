@@ -16,6 +16,8 @@ yalnızca oranları (Nesine tam bülten + iddaa.com) indirmek için kullanılır
 **Paylaş → İddaa Anomali** ile de link gönderilebilir. Raporlar saklanmaz (geçmiş ekranı yok).
 
 ### Analiz hakkı, reklam, Premium
+**Şimdilik KAPALI** (`REKLAM_AKTIF` verilmedikçe): uygulama sınırsız ve reklamsız çalışır, kod hazır bekler.
+Açmak için depo değişkeni `REKLAM_AKTIF=1` + AdMob kimlikleri.
 - Günde **3 maç reklamsız** (aynı maçın gün içinde yeniden analizi yeni hak harcamaz). Sayaç gece yarısı sıfırlanır.
 - Sonrasında sınır yok; **her analizden önce ödüllü reklam** (AdMob). Reklam yüklenemezse analiz yine açılır.
 - **Premium** (Google Play aylık abonelik, ürün kimliği `premium_aylik`): sınırsız analiz, reklam yok.
