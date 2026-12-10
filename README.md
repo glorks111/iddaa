@@ -1,1 +1,34 @@
-# iddaa
+# iddaa oran anomali botu
+
+Bir maçın **bütün** iddaa oranlarını (MS, İY, 2Y, çifte şans, handikap, bütün Alt/Üst baremleri, takım golleri,
+İY/MS, skor, İY skoru, KG, tek/çift, gol aralığı, kombine pazarlar, yarı pazarları, korner baremleri / handikap /
+aralık / tek-çift, oyuncu golcü pazarları, şut-faul-taç-kale vuruşu-ofsayt-kurtarış baremleri, özel bahisler)
+birbiriyle çapraz karşılaştırır, tutarsızlıkları (anomalileri) bulur ve tahmin üretir.
+
+## Kullanım
+```bash
+pip install -r requirements.txt
+python analiz.py https://www.iddaa.com/program/futbol/mac-detay/1/3365907/tum-oranlar
+```
+Rapor ekrana basılır ve `raporlar/<maç no>.md` dosyasına yazılır. Maç başladıktan sonra maç öncesi oranlar
+bültenden düşer; kayıtlı bültenle yeniden çalıştırmak için `--nesine kayitlar/..json --iddaa kayitlar/..json`.
+
+## Nasıl çalışır
+1. **Veri** (`iddaa_bot/veri.py`): Linkten maç numarası alınır. Bütün pazarlar Nesine tam bülteninden (iddaa.com ile aynı
+   resmi bülten, aynı maç numarası ve pazar kodları), pazar adları iddaa.com pazar tanımından, güncel iddaa.com fiyatları
+   iddaa.com bülteninden okunur.
+2. **Kâr payı ayıklama**: Her tam pazarın oranları olasılığa çevrilir, kâr payı "power" yöntemiyle çıkarılır.
+3. **Gol modeli** (`model.py`): ev/deplasman × 1. yarı/2. yarı dört Poisson + Dixon-Coles düşük skor düzeltmesi;
+   bütün gol pazarlarına birlikte uydurulur. **Korner modeli**: aynı yapıda negatif binom.
+4. **Çapraz kontroller** (`analiz.py`):
+   - her seçeneğin kendi fiyatı ↔ diğer bütün pazarların birlikte verdiği olasılık (anomali tablosu),
+   - farklı pazarlarda satılan *aynı olay* (ör. "1.5 Alt" = "0-1 gol") fiyat farkları,
+   - birbirini tamamlayan seçenekler (arbitraj kontrolü), en iyi eşdeğer fiyatlarla pazar toplamları,
+   - oyuncu pazarları (gol atar ↔ ilk golü ↔ 2+ ↔ hat-trick ↔ iki yarıda ↔ asist ↔ çifte şans) ortak oyuncu gol beklentisiyle,
+   - istatistik baremleri (takım baremleri ↔ toplam baremi) negatif binom toplamıyla,
+   - iddaa.com ↔ Nesine fiyat farkları.
+5. **Rapor** (`rapor.py`): özet tahmin, beklenen goller/kornerler, en olası skorlar, cömert/cimri fiyatlanmış seçenekler,
+   çapraz kontroller, oyuncu ve istatistik sapmaları, tahmin listeleri.
+
+> Model oranların kendisinden türetilir: sitenin bilmediği bilgiyi bilmez. Anomali = sitenin kendi içinde
+> tutarsız olduğu yer; kesin sonuç değildir.

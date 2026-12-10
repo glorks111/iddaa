@@ -1,0 +1,209 @@
+"""Analiz sonucunu Türkçe Markdown rapora çevirir."""
+import numpy as np
+
+from .model import GOL, KORNER
+
+
+def _y(p):
+    return "-" if p is None else f"%{100 * p:.1f}"
+
+
+def _o(x):
+    return "-" if x is None else f"{x:.2f}"
+
+
+def _secenek_bul(satirlar, st, ad_bas):
+    for s in satirlar:
+        if s.st == st and s.ad == ad_bas:
+            return s
+    return None
+
+
+def rapor(a, en_cok=15):
+    m = a["mac"]
+    gp, kp, ctx = a["gp"], a["kp"], a["ctx"]
+    S = [s for s in a["satirlar"] if s.p_model is not None]
+    out = []
+    w = out.append
+    w(f"# {m['ev']} - {m['dep']}  ({m['tarih']})")
+    w(f"Maç no: {m['no']} · Kaynak: {m['kaynak']} · {len(m['pazarlar'])} pazar, "
+      f"{sum(len(p['oranlar']) for p in m['pazarlar'])} oran · Tipik kâr payı: %{100 * (a['tipik_marj'] - 1):.1f}")
+    w("")
+
+    # ------------------------------------------------ kısa özet
+    if gp:
+        pg = ctx["pg"]
+        H, A, T = GOL.H, GOL.A, GOL.T
+        ms = max([(float(pg[H > A].sum()), "1"), (float(pg[H == A].sum()), "0"), (float(pg[H < A].sum()), "2")])
+        au = float(pg[T > 2.5].sum())
+        kg = float(pg[(H > 0) & (A > 0)].sum())
+        w("**Özet tahmin:** MS **" + ms[1] + f"** (%{100 * ms[0]:.0f}) · " +
+          (f"**2.5 Üst** (%{100 * au:.0f})" if au >= 0.5 else f"**2.5 Alt** (%{100 * (1 - au):.0f})") + " · " +
+          (f"**KG Var** (%{100 * kg:.0f})" if kg >= 0.5 else f"**KG Yok** (%{100 * (1 - kg):.0f})") +
+          (f" · Korner **9.5 {'Üst' if ctx['pk'][KORNER.T > 9.5].sum() >= 0.5 else 'Alt'}** "
+           f"(%{100 * max(float(ctx['pk'][KORNER.T > 9.5].sum()), 1 - float(ctx['pk'][KORNER.T > 9.5].sum())):.0f})" if kp else ""))
+        w("")
+
+    # ------------------------------------------------ modelin okuduğu maç
+    w("## 1. Oranların birlikte anlattığı maç")
+    if gp:
+        le, ld, f, rho = gp
+        pg = ctx["pg"]
+        w(f"- Beklenen gol: **{m['ev']} {le:.2f}**, **{m['dep']} {ld:.2f}** (toplam {le + ld:.2f}); "
+          f"gollerin %{100 * f:.0f}'i ilk yarıda; düşük skor düzeltmesi ρ={rho:+.2f}")
+        H, A = GOL.H, GOL.A
+        skorlar = []
+        for h in range(7):
+            for d in range(7):
+                skorlar.append((float(pg[(H == h) & (A == d)].sum()), f"{h}-{d}"))
+        skorlar.sort(reverse=True)
+        w("- En olası skorlar: " + ", ".join(f"{sk} ({_y(p)})" for p, sk in skorlar[:6]))
+        p1, p0, p2 = (float(pg[H > A].sum()), float(pg[H == A].sum()), float(pg[H < A].sum()))
+        w(f"- Maç sonucu olasılığı: 1 {_y(p1)} · 0 {_y(p0)} · 2 {_y(p2)}")
+        T = GOL.T
+        w(f"- 2.5 Üst {_y(float(pg[T > 2.5].sum()))} · KG Var {_y(float(pg[(H > 0) & (A > 0)].sum()))} · "
+          f"Tek {_y(float(pg[T % 2 == 1].sum()))}")
+    if kp:
+        me, md, f, k = kp
+        pk = ctx["pk"]
+        w(f"- Beklenen korner: **{m['ev']} {me:.1f}**, **{m['dep']} {md:.1f}** (toplam {me + md:.1f}); "
+          f"ilk yarı payı %{100 * f:.0f}; 9.5 Üst {_y(float(pk[KORNER.T > 9.5].sum()))}")
+    w("")
+
+    # ------------------------------------------------ anomaliler
+    w("## 2. Anomaliler: oranı diğer bütün oranlarla çelişen seçenekler")
+    w("`Model` = diğer bütün pazarların birlikte verdiği olasılık. `Site` = seçeneğin kendi pazarından kâr payı "
+      "ayıklanmış olasılık. `Getiri` = oran × model olasılığı − 1 (uzun vadede 1 birimden beklenen kazanç). "
+      f"`Göreli` = getirinin bu sitedeki tipik seçeneğe göre farkı (tipik getiri %{100 * (1 / a['tipik_marj'] - 1):.0f}). "
+      "Göreli değeri yüksek olan seçenekler sitenin kendi oranlarına göre cömert fiyatladığı yerlerdir.")
+    w("")
+    aday = [s for s in S if s.p_adil and s.p_model and s.p_model >= 0.03 and s.oran > 1.0001]
+    for s in aday:
+        s.grup = s.oran * s.p_model * a["tipik_marj"] - 1  # göreli değer
+    isaret = lambda s: " ≈" if s.sonuc.get("yaklasik") else ""
+    w("### 2a. Cömert fiyatlanmış seçenekler (değer tarafı)")
+    w("| Pazar | Seçenek | Oran | Site | Model | Adil oran | Getiri | Göreli |")
+    w("|---|---|---|---|---|---|---|---|")
+    for s in sorted([s for s in aday if not s.sonuc.get("yaklasik")], key=lambda s: -s.grup)[:en_cok]:
+        w(f"| {s.pazar} | {s.ad} | {_o(s.oran)} | {_y(s.p_adil)} | {_y(s.p_model)} | {_o(1 / s.p_model)} | "
+          f"{100 * (s.oran * s.p_model - 1):+.1f}% | {100 * s.grup:+.1f}% |")
+    w("")
+    yak = sorted([s for s in aday if s.sonuc.get("yaklasik")], key=lambda s: -s.grup)[:6]
+    if yak:
+        w("**Yaklaşık hesaplananlar** (dakika aralığı ve gol+korner kombo bahisleri: gollerin/kornerlerin dakikalara "
+          "eşit dağıldığı ve gol-korner bağımsızlığı varsayılır; gerçekte ilk dakikalarda gol daha az olur, ihtiyatlı okuyun)")
+        w("| Seçenek | Oran | Model | Adil oran | Göreli |")
+        w("|---|---|---|---|---|")
+        for s in yak:
+            w(f"| {s.ad} | {_o(s.oran)} | {_y(s.p_model)} | {_o(1 / s.p_model)} | {100 * s.grup:+.1f}% |")
+        w("")
+    w("### 2b. Cimri fiyatlanmış seçenekler (uzak durulacak)")
+    w("| Pazar | Seçenek | Oran | Site | Model | Adil oran | Getiri | Göreli |")
+    w("|---|---|---|---|---|---|---|---|")
+    for s in sorted(aday, key=lambda s: s.grup)[:10]:
+        w(f"| {s.pazar} | {s.ad}{isaret(s)} | {_o(s.oran)} | {_y(s.p_adil)} | {_y(s.p_model)} | {_o(1 / s.p_model)} | "
+          f"{100 * (s.oran * s.p_model - 1):+.1f}% | {100 * s.grup:+.1f}% |")
+    w("")
+
+    w("### 2c. Pazar bazında uyumsuzluk (en çok çelişenden aza)")
+    w("| Pazar | Uyumsuzluk (KL×1000) | Kâr payı |")
+    w("|---|---|---|")
+    for ad, kl, mj in a["pazar_uyum"][:12]:
+        w(f"| {ad} | {1000 * kl:.1f} | %{100 * (mj - 1):.1f} |")
+    w("")
+
+    # ------------------------------------------------ çapraz eşleşmeler
+    w("## 3. Pazarlar arası çapraz kontroller")
+    w("### 3a. Aynı olay, farklı pazarda farklı fiyat")
+    if a["ayni"]:
+        w("| Olay | Fiyatlar | Fark |")
+        w("|---|---|---|")
+        for fark, ss in a["ayni"][:en_cok]:
+            if fark < 0.005:
+                continue
+            fiyat = "; ".join(f"{s.pazar} → {s.ad} **{s.oran:.2f}**" for s in sorted(ss, key=lambda s: -s.oran))
+            w(f"| {ss[0].ad} | {fiyat} | %{100 * fark:.1f} |")
+    else:
+        w("Yok.")
+    w("")
+    w("### 3b. Ters olaylar (iki farklı pazardan birbirini tamamlayan seçenekler)")
+    w("Toplam (1/oran) < 1 olursa ikisini birden oynamak her sonuçta kazandırır (**arbitraj**).")
+    w("| Seçenek A | Seçenek B | Σ 1/oran | Durum |")
+    w("|---|---|---|---|")
+    for top, x, y in a["ters"][:10]:
+        durum = "**ARBİTRAJ**" if top < 1 else ("çok yakın" if top < 1.03 else "kâr payı var")
+        w(f"| {x.pazar}: {x.ad} @{x.oran:.2f} | {y.pazar}: {y.ad} @{y.oran:.2f} | {top:.3f} | {durum} |")
+    w("")
+    w("### 3c. Pazarlar, diğer pazarlardaki en iyi eşdeğer fiyatlarla kurulursa")
+    w("| Pazar | Σ 1/oran (en iyi fiyatlarla) | Durum |")
+    w("|---|---|---|")
+    for ad, top, _ in a["dutch"][:8]:
+        w(f"| {ad} | {top:.3f} | {'**ARBİTRAJ**' if top < 1 else '-'} |")
+    w("")
+
+    # ------------------------------------------------ iddaa vs nesine
+    fark = [(s.oran / s.iddaa_oran - 1, s) for s in a["satirlar"] if s.iddaa_oran and s.iddaa_oran > 1.0001 and s.oran > 1.0001]
+    fark = [x for x in fark if abs(x[0]) >= 0.02]
+    if fark:
+        w("### 3d. iddaa.com ile Nesine arasındaki fiyat farkları (≥%2)")
+        w("Fark genelde güncelleme zamanından kaynaklanır; hızlı oynayan oran piyasanın yönünü gösterir.")
+        w("| Pazar | Seçenek | Nesine | iddaa.com | Fark |")
+        w("|---|---|---|---|---|")
+        for d, s in sorted(fark, key=lambda x: -abs(x[0]))[:12]:
+            w(f"| {s.pazar} | {s.ad} | {s.oran:.2f} | {s.iddaa_oran:.2f} | %{100 * d:+.1f} |")
+        w("")
+
+    # ------------------------------------------------ oyuncu / istatistik
+    oy = a["oyuncu"]
+    if oy:
+        w("## 4. Oyuncu pazarları (gol atar / ilk golü / 2+ / hat-trick / asist çapraz)")
+        w("Her oyuncunun gol beklentisi bütün oyuncu pazarlarından birlikte çıkarıldı; `Tutarlı oran` = o oyuncunun "
+          "diğer pazarlardaki fiyatıyla uyumlu oran.")
+        w("- Gol beklentisi: " + ", ".join(f"{p} {mu:.2f}" for p, mu in oy["gol_beklentisi"][:8]))
+        w("")
+        w("| Pazar | Oyuncu | Oran | Tutarlı oran | Sapma |")
+        w("|---|---|---|---|---|")
+        tr = {"gol": "Gol atar", "ilk": "İlk golü atar", "2+": "2+ gol", "hat": "Hat-trick", "iki_yari": "İki yarıda gol",
+              "cifte": "Gol çifte şans", "asist": "Asist", "gol_veya_asist": "Gol veya asist", "gol_ve_asist": "Gol ve asist"}
+        for x in oy["sapmalar"][:en_cok]:
+            w(f"| {tr.get(x['tur'], x['tur'])} | {x['oyuncu']} | {x['oran']:.2f} | {x['tutarli_oran']:.2f} | %{100 * x['sapma']:+.1f} |")
+        w("")
+    if a["ladder"]:
+        w("## 5. Takım istatistik baremleri (takım baremleri ↔ toplam baremi çapraz)")
+        for L in a["ladder"]:
+            bek = ", ".join(f"{k} {v:.1f}" for k, v in L["beklenen"].items())
+            enb = max(L["satirlar"], key=lambda x: abs(x["sapma"]))
+            w(f"- **{L['pazar']}** (beklenen: {bek}) · en büyük sapma: {enb['secenek']} @{enb['oran']:.2f} "
+              f"(tutarlı oran {enb['tutarli_oran']:.2f}, %{100 * enb['sapma']:+.1f})")
+        w("")
+
+    # ------------------------------------------------ tahminler
+    w("## 6. Tahminler")
+    kesin = [s for s in S if not s.sonuc.get("yaklasik")]
+    guvenli = sorted([s for s in kesin if s.p_model >= 0.70 and s.oran >= 1.15],
+                     key=lambda s: -(s.oran * s.p_model))[:5]
+    deger = sorted([s for s in aday if not s.sonuc.get("yaklasik") and s.p_model >= 0.30 and s.grup > 0],
+                   key=lambda s: -s.grup)[:6]
+    surpriz = sorted([s for s in aday if not s.sonuc.get("yaklasik") and 0.06 <= s.p_model < 0.30
+                      and s.oran >= 3.5 and s.grup > 0.03], key=lambda s: -s.grup)[:4]
+
+    def lst(baslik, xs):
+        w(f"**{baslik}**")
+        if not xs:
+            w("- (uygun seçenek yok)")
+        for s in xs:
+            w(f"- {s.pazar}: **{s.ad}** @ {s.oran:.2f} · model %{100 * s.p_model:.0f} (adil oran {1 / s.p_model:.2f}) · "
+              f"getiri {100 * (s.oran * s.p_model - 1):+.1f}% · göreli {100 * (s.oran * s.p_model * a['tipik_marj'] - 1):+.1f}%")
+        w("")
+    lst("Yüksek olasılıklı (model ≥ %70)", guvenli)
+    lst("Değer tarafı (olasılık ≥ %30, site tipiğinden iyi fiyat)", deger)
+    lst("Sürpriz (düşük olasılık, fiyatı modele göre yüksek)", surpriz)
+    w("> Not: Model sitenin kendi oranlarından türetilir; sitenin bilmediği bir bilgiyi (sakatlık, kadro) bilmez. "
+      "Beklenen getirisi pozitif seçenek nadirdir; anomaliler 'sitenin kendi içinde tutarsız olduğu yer'dir, kesin sonuç değildir.")
+    w("")
+    if a["atlanan"]:
+        w("<details><summary>Modele bağlanamayan pazarlar</summary>\n")
+        for ad, neden in a["atlanan"]:
+            w(f"- {ad}: {neden}")
+        w("\n</details>")
+    return "\n".join(out)

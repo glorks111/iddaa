@@ -1,0 +1,13 @@
+# Claude için proje kuralları
+
+- Kullanıcı Türkçe konuşuyor; yanıtlar Türkçe.
+- Kullanıcı bir maç linki (iddaa.com, nesine, mackolik) atar → `python analiz.py <link>` çalıştır, raporun önemli
+  kısımlarını (özet tahmin, anomaliler, çapraz kontroller, tahminler) yanıtta özetle. Ham tabloyu olduğu gibi yapıştırma.
+- Kullanıcının isteği: SADECE MS/Alt-Üst değil, maçın BÜTÜN pazarları ve BÜTÜN baremleri (tek/çift, korner, kart,
+  handikap, İY/MS, skor, oyuncu, istatistik...) birbiriyle çapraz karşılaştırılacak; sonunda anomaliler + tahminler.
+- Maç başlayınca maç öncesi oranlar bültenden düşer. Linki alınca hemen çalıştır; maç başladıysa `kayitlar/`daki
+  kayıtlı bülten varsa onu kullan. Bülteni maç başlamadan `kayitlar/<no>_nesine.json` olarak sakla.
+- iddaa.com maç detay sayfası başsız tarayıcıda boş açılıyor; veri bülten JSON'larından alınıyor (veri.py).
+  Gizli/tahmini API uç noktası deneme; yalnızca sitelerin kendi sayfalarının yüklediği adresler kullanılır.
+- Aşama aşama ilerlenir; her aşamanın sonunda kullanıcı onayı beklenir.
+- Dürüstlük: beklenen getirisi pozitif seçenek nadirdir; kesin kazanç iddiasında bulunma.
