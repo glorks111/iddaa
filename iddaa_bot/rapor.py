@@ -177,8 +177,54 @@ def rapor(a, en_cok=15):
               f"(tutarlı oran {enb['tutarli_oran']:.2f}, %{100 * enb['sapma']:+.1f})")
         w("")
 
+    # ------------------------------------------------ kombinasyon taraması
+    k = a.get("kombinasyon")
+    if k:
+        w("## 6. Kombinasyon taraması (ikili · üçlü · dörtlü)")
+        t = lambda x: f"{x:,}".replace(",", ".")
+        w(f"{t(k['ikili'])} ikili, {t(k['uclu'])} üçlü ve {t(k['dortlu'])} dörtlü kombinasyon tarandı "
+          f"(kesin budamayla bulunan: {t(k['alt_kume_sayisi'])} alt küme ilişkisi, "
+          f"{t(k['parcalama_sayisi'] + k['parcalama3_sayisi'])} parçalama, {t(k['bolunu_sayisi'])} üçlü bölüntü, "
+          f"{t(k['kesisim_sayisi'])} kesişim). Oyuncu kuralları: {k['oyuncu'][0]} kontrol; istatistik baremleri: "
+          f"{k['barem'][0]} kontrol.")
+        w("")
+        w("### 6a. Mantık hataları (dar olay, kendisini kapsayan olaydan yüksek oran vermiyor)")
+        hatalar = [m["aciklama"] for m in k["mantik"]] + k["oyuncu"][1] + k["barem"][1]
+        if hatalar:
+            for h in hatalar[:20]:
+                w(f"- {h}")
+        else:
+            w("- Bulunamadı.")
+        w("")
+        w("### 6b. Parçalama: aynı olayı parçalarına bölüp oynamak daha yüksek oran veriyor mu?")
+        w("Olay A, birbirini dışlayan B, C (ve D) seçeneklerinin toplamına eşit. Parçaları, olasılıklarıyla orantılı "
+          "paylarla oynarsan hangi parça gelirse gelsin aynı parayı alırsın: buna **sentetik oran** denir.")
+        w("| Olay (en iyi doğrudan fiyat) | Doğrudan | Parçalar | Sentetik oran | Fark |")
+        w("|---|---|---|---|---|")
+        for x in [x for x in k["parcalama"] if x["kazanc"] > 0][:15]:
+            parca = " + ".join(f"{p.ad} @{p.oran:.2f}" for p in x["parcalar"])
+            w(f"| {x['A'].ad} ({x['A'].pazar}) | {x['A'].oran:.2f} | {parca} | **{x['o_sent']:.2f}** | %{100 * x['kazanc']:+.1f} |")
+        w("")
+        w("### 6c. Üç farklı seçenekle bütün sonuçları kapsama (üçlü arbitraj kontrolü)")
+        w("| Seçenekler | Σ 1/oran | Durum |")
+        w("|---|---|---|")
+        for x in k["bolunu"][:6]:
+            sec = " · ".join(f"{s.pazar}: {s.ad} @{s.oran:.2f}" for s in x["secenekler"])
+            w(f"| {sec} | {x['toplam']:.3f} | {'**ARBİTRAJ**' if x['toplam'] < 1 else 'kâr payı var'} |")
+        w("")
+        w("### 6d. Gizli ilişki ipuçları (A = B ∩ C)")
+        w("Site, A'yı fiyatlarken B ile C arasındaki bağı nasıl görüyor? `Site bağı` = P(A)/(P(B)·P(C)) sitenin "
+          "oranlarından, `Model bağı` diğer bütün pazarlardan. Site bağı yüksekse A, B ve C'ye göre ucuz (düşük oran); "
+          "düşükse A pahalı tarafta değil, cömert.")
+        w("| A | B | C | Site bağı | Model bağı | Sapma |")
+        w("|---|---|---|---|---|---|")
+        for x in k["iliski"][:12]:
+            w(f"| {x['A'].ad} @{x['A'].oran:.2f} | {x['B'].ad} @{x['B'].oran:.2f} | {x['C'].ad} @{x['C'].oran:.2f} | "
+              f"{x['lift_site']:.2f} | {x['lift_model']:.2f} | %{100 * x['sapma']:+.0f} |")
+        w("")
+
     # ------------------------------------------------ tahminler
-    w("## 6. Tahminler")
+    w("## 7. Tahminler")
     kesin = [s for s in S if not s.sonuc.get("yaklasik")]
     guvenli = sorted([s for s in kesin if s.p_model >= 0.70 and s.oran >= 1.15],
                      key=lambda s: -(s.oran * s.p_model))[:5]
@@ -198,6 +244,15 @@ def rapor(a, en_cok=15):
     lst("Yüksek olasılıklı (model ≥ %70)", guvenli)
     lst("Değer tarafı (olasılık ≥ %30, site tipiğinden iyi fiyat)", deger)
     lst("Sürpriz (düşük olasılık, fiyatı modele göre yüksek)", surpriz)
+    if k:
+        iyi = [x for x in k["parcalama"] if x["kazanc"] >= 0.03 and x["A"].p_model and x["A"].p_model >= 0.05][:5]
+        if iyi:
+            w("**Aynı tahmini daha yüksek oranla almak (parçalayarak)**")
+            for x in iyi:
+                parca = " + ".join(f"{p.ad} @{p.oran:.2f}" for p in x["parcalar"])
+                w(f"- **{x['A'].ad}** doğrudan @{x['A'].oran:.2f} yerine {parca} → sentetik @{x['o_sent']:.2f} "
+                  f"(%{100 * x['kazanc']:+.1f}) · model olasılığı %{100 * x['A'].p_model:.0f}")
+            w("")
     w("> Not: Model sitenin kendi oranlarından türetilir; sitenin bilmediği bir bilgiyi (sakatlık, kadro) bilmez. "
       "Beklenen getirisi pozitif seçenek nadirdir; anomaliler 'sitenin kendi içinde tutarsız olduğu yer'dir, kesin sonuç değildir.")
     w("")

@@ -26,8 +26,14 @@ bültenden düşer; kayıtlı bültenle yeniden çalıştırmak için `--nesine 
    - birbirini tamamlayan seçenekler (arbitraj kontrolü), en iyi eşdeğer fiyatlarla pazar toplamları,
    - oyuncu pazarları (gol atar ↔ ilk golü ↔ 2+ ↔ hat-trick ↔ iki yarıda ↔ asist ↔ çifte şans) ortak oyuncu gol beklentisiyle,
    - istatistik baremleri (takım baremleri ↔ toplam baremi) negatif binom toplamıyla,
-   - iddaa.com ↔ Nesine fiyat farkları.
-5. **Rapor** (`rapor.py`): özet tahmin, beklenen goller/kornerler, en olası skorlar, cömert/cimri fiyatlanmış seçenekler,
+   - iddaa.com ↔ Nesine fiyat farkları,
+   - her pazarın adil değeri o pazar HARİÇ diğer bütün pazarlardan yeniden hesaplanır (leave-one-out).
+5. **Kombinasyon taraması** (`tarama.py`): bütün seçenekler ikili, üçlü ve dörtlü olarak taranır
+   (tipik maç: ~18 bin ikili, ~1 milyon üçlü, ~46 milyon dörtlü). Olaylar arası ilişkiler modelden bağımsız, kesin
+   bulunur: aynı / alt küme (mantık hatası: dar olay daha düşük oran) / tümleyen / parçalama A = B ⊔ C (⊔ D)
+   (sentetik oran) / üçlü bölüntü (arbitraj) / kesişim A = B ∩ C (sitenin gizli ilişki fiyatı). Oyuncu ve
+   istatistik baremleri için ayrıca mantık kuralları.
+6. **Rapor** (`rapor.py`): özet tahmin, beklenen goller/kornerler, en olası skorlar, cömert/cimri fiyatlanmış seçenekler,
    çapraz kontroller, oyuncu ve istatistik sapmaları, tahmin listeleri.
 
 > Model oranların kendisinden türetilir: sitenin bilmediği bilgiyi bilmez. Anomali = sitenin kendi içinde

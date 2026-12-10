@@ -28,7 +28,7 @@ def _acik(o):
 
 class Satir:
     """Tek bir bahis seçeneği."""
-    __slots__ = ("pazar", "st", "sov", "ad", "oran", "sonuc", "tam", "p_adil", "p_model", "grup", "iddaa_oran")
+    __slots__ = ("pazar", "st", "sov", "ad", "oran", "sonuc", "tam", "p_adil", "p_model", "grup", "iddaa_oran", "p_tum")
 
     def __init__(self, pazar, st, sov, ad, oran, sonuc):
         self.pazar, self.st, self.sov, self.ad, self.oran, self.sonuc = pazar, st, sov, ad, oran, sonuc
@@ -37,6 +37,7 @@ class Satir:
         self.p_model = None
         self.grup = None
         self.iddaa_oran = None
+        self.p_tum = None
 
 
 def analiz_et(mac):
@@ -87,21 +88,32 @@ def analiz_et(mac):
             marjlar.append(sum(1 / s.oran for s in grp))
     tipik_marj = float(np.median(marjlar)) if marjlar else 1.1
 
+    def ctx_kor(x):
+        me, md, f, k = x
+        return {"pk": korner_olasiliklari(me, md, f, k), "kp": (me, md, f, k), "pg": None, "gp": None}
+
     # --- gol modeli
     def ctx_gol(x):
         le, ld, f, rho = x
         return {"pg": gol_olasiliklari(le, ld, f, rho), "gp": (le, ld, f, rho), "pk": None, "kp": None}
 
-    def kayip(grps, ctxf):
+    def kayip(grps, ctxf, haric=None):
+        sec = [s for g in grps if g[0].tam and g is not haric for s in g]
+        maskeli = [s for s in sec if s.sonuc.get("maske") is not None]
+        digerleri = [s for s in sec if s.sonuc.get("maske") is None]
+        M = np.stack([s.sonuc["maske"] for s in maskeli]).astype(np.float64) if maskeli else None
+        w = np.array([s.p_adil for s in maskeli])
+        sabit = float(np.sum(w * np.log(np.maximum(w, 1e-9)))) if maskeli else 0.0
+        anahtar = "pg" if ctxf is ctx_gol else "pk"
+
         def L(x):
             ctx = ctxf(x)
-            t = 0.0
-            for grp in grps:
-                if not grp[0].tam:
-                    continue
-                for s in grp:
-                    pm = max(s.sonuc["fn"](ctx), 1e-9)
-                    t += s.p_adil * math.log(max(s.p_adil, 1e-9) / pm)
+            t = sabit
+            if M is not None:
+                t -= float(np.sum(w * np.log(np.maximum(M @ ctx[anahtar], 1e-9))))
+            for s in digerleri:
+                pm = max(s.sonuc["fn"](ctx), 1e-9)
+                t += s.p_adil * math.log(max(s.p_adil, 1e-9) / pm)
             return t
         return L
 
@@ -110,11 +122,6 @@ def analiz_et(mac):
         r = minimize(kayip(gol_pz, ctx_gol), x0=[1.5, 1.1, 0.45, 0.0], method="L-BFGS-B",
                      bounds=[(0.05, 6), (0.05, 6), (0.3, 0.6), (-0.25, 0.25)])
         gp = tuple(float(v) for v in r.x)
-
-    # --- korner modeli
-    def ctx_kor(x):
-        me, md, f, k = x
-        return {"pk": korner_olasiliklari(me, md, f, k), "kp": (me, md, f, k), "pg": None, "gp": None}
 
     kp = None
     if any(g[0].tam for g in korner_pz):
@@ -158,6 +165,23 @@ def analiz_et(mac):
         if s.p_adil is None and _acik(s.oran):
             s.p_adil = min(0.999, (1 / s.oran) / tipik_marj)
 
+    # --- her pazarı, o pazar HARİÇ diğer bütün pazarlardan yeniden fiyatla (kendi oranı kendi değerini etkilemesin)
+    for s in tum:
+        s.p_tum = s.p_model
+    for grps, ctxf, par, sinir in ((gol_pz, ctx_gol, gp, [(0.05, 6), (0.05, 6), (0.3, 0.6), (-0.25, 0.25)]),
+                                   (korner_pz, ctx_kor, kp, [(0.5, 14), (0.5, 14), (0.3, 0.6), (2, 200)])):
+        if par is None:
+            continue
+        for grp in grps:
+            if not grp[0].tam or grp[0].p_model is None:
+                continue
+            r = minimize(kayip(grps, ctxf, haric=grp), x0=list(par), method="L-BFGS-B", bounds=sinir)
+            c2 = ctxf(r.x)
+            c2 = {**ctx, "pg": c2["pg"] if c2["pg"] is not None else ctx["pg"], "gp": c2["gp"] or ctx["gp"],
+                  "pk": c2["pk"] if c2["pk"] is not None else ctx["pk"], "kp": c2["kp"] or ctx["kp"]}
+            for s in grp:
+                s.p_model = s.sonuc["fn"](c2)
+
     # --- pazar bazında uyumsuzluk
     pazar_uyum = []
     for grp in gol_pz + korner_pz:
@@ -180,11 +204,16 @@ def analiz_et(mac):
         dutch.append((grp[0].pazar, toplam, [(s.ad, o, pz) for s, (o, pz) in zip(grp, en_iyi_oranlar)]))
     dutch.sort(key=lambda x: x[1])
 
+    from .tarama import tara, oyuncu_mantik, barem_mantik
+    kombinasyon = tara(tum, ctx)
+    kombinasyon["oyuncu"] = oyuncu_mantik(oyuncu_pz)
+    kombinasyon["barem"] = barem_mantik(ladder_pz)
+
     oyuncu = _oyuncu_analizi(oyuncu_pz, gp)
     ladder = [_ladder_analizi(pz, LADDER_ST[pz["st"]]) for pz in ladder_pz]
     ladder = [x for x in ladder if x]
 
-    return {"mac": mac, "gp": gp, "kp": kp, "ctx": ctx, "satirlar": tum, "gol_pz": gol_pz, "korner_pz": korner_pz,
+    return {"kombinasyon": kombinasyon, "mac": mac, "gp": gp, "kp": kp, "ctx": ctx, "satirlar": tum, "gol_pz": gol_pz, "korner_pz": korner_pz,
             "tipik_marj": tipik_marj, "pazar_uyum": pazar_uyum, "ayni": ayni, "ters": ters, "dutch": dutch,
             "oyuncu": oyuncu, "ladder": ladder, "atlanan": atlanan}
 
