@@ -9,6 +9,12 @@ from iddaa_bot.analiz import analiz_et  # noqa: E402
 from iddaa_bot.ozet import ozet_verisi  # noqa: E402
 from iddaa_bot.rapor import rapor  # noqa: E402
 
+try:  # geçmiş maç veritabanı motor ısınırken yüklensin, analiz anında beklenmesin
+    from iddaa_bot import gecmis as _gecmis
+    _gecmis.yukle()
+except Exception:  # noqa: BLE001
+    pass
+
 URLLER = {"nesine": veri.NESINE_BULTEN, "iddaa": veri.IDDAA_EVENTS, "config": veri.IDDAA_MARKET_CONFIG}
 
 

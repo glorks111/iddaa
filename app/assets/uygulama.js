@@ -29,7 +29,7 @@ function betikYukle(src) {
 }
 
 // ================================================================ veri
-const Bulten = { metin: null, zaman: 0, veri: null, config: null };
+const Bulten = { metin: null, zaman: 0, veri: null, json: null, config: null, iddaa: null, iddaaZaman: 0 };
 
 async function indir(url, zorunlu, ad) {
   try {
@@ -49,7 +49,7 @@ async function bultenAl(tazeSn) {
   const t = await indir(URL_NESINE, true, "Nesine bülteni");
   Bulten.metin = t;
   Bulten.zaman = Date.now();
-  try { Bulten.veri = maclariCikar(JSON.parse(t)); } catch (e) { Bulten.veri = null; }
+  try { Bulten.json = JSON.parse(t); Bulten.veri = maclariCikar(Bulten.json); } catch (e) { Bulten.json = null; Bulten.veri = null; }
   return t;
 }
 
@@ -201,6 +201,42 @@ async function listeYukle(zorla) {
   }
 }
 
+// veri.mac_no ile aynı kural: linkten / düz sayıdan maç numarası
+function macNo(link) {
+  const s = String(link).trim();
+  if (/^\d+$/.test(s)) return +s;
+  const m = s.match(/\/mac-detay\/\d+\/(\d+)/);
+  if (m) return +m[1];
+  const n = s.match(/(?<!\d)\d{6,8}(?!\d)/g);
+  return n ? +n[n.length - 1] : null;
+}
+
+// Motor 10+ MB bülteni baştan okumasın: yalnızca bu maçı içeren küçük bir kopya gönderilir
+function kirp(no, nesineMetin, iddaaMetin) {
+  let nesine = '{"sg":{"EA":[]}}', iddaa = null;
+  try {
+    const j = nesineMetin && Bulten.metin === nesineMetin && Bulten.json ? Bulten.json : nesineMetin ? JSON.parse(nesineMetin) : null;
+    const e = j && ((j.sg || {}).EA || []).find((x) => x.C === no);
+    if (e) nesine = JSON.stringify({ sg: { EA: [e] } });
+  } catch (_) {}
+  try {
+    if (iddaaMetin) {
+      const j = Bulten.iddaa && Bulten.iddaa.metin === iddaaMetin ? Bulten.iddaa.json : JSON.parse(iddaaMetin);
+      Bulten.iddaa = { metin: iddaaMetin, json: j };
+      const e = ((j.data || {}).events || []).find((x) => x.i === no);
+      iddaa = JSON.stringify({ data: { events: e ? [e] : [] } });
+    }
+  } catch (_) {}
+  return { nesine, iddaa };
+}
+
+async function iddaaAl(tazeSn) {
+  if (Bulten.iddaa && Date.now() - Bulten.iddaaZaman < tazeSn * 1000) return Bulten.iddaa.metin;
+  const t = await indir(URL_IDDAA, false);
+  if (t) Bulten.iddaaZaman = Date.now();
+  return t;
+}
+
 // ================================================================ analiz akışı
 let calisiyor = false;
 function adim(ad) {
@@ -220,19 +256,25 @@ async function analizEt(link, etiket) {
   $("analizKapat").classList.add("gizli");
   $("analizPerde").classList.remove("gizli");
   adim("oran");
+  const basla = Date.now();
+  const sure = () => { $("analizSure").textContent = ((Date.now() - basla) / 1000).toFixed(0) + " sn · " + (Motor.mod === "isci" ? "arka plan motoru" : "ana motor") + (Motor.hazir ? " · hazır" : " · ısınıyor"); };
+  sure();
+  const sayac = setInterval(sure, 500);
   Motor.dinleyici = (a) => { if (a === "tarama") adim("tarama"); else adim("motor"); };
   try {
     // oranlar her analizde siteden yeniden çekilir (en fazla 20 sn eski)
     const [nesine, iddaa, config] = await Promise.all([
       bultenAl(20).catch(() => null),
-      indir(URL_IDDAA, false),
+      iddaaAl(20),
       Bulten.config ? Promise.resolve(Bulten.config) : indir(URL_CONFIG, false),
     ]);
     if (config) Bulten.config = config;
     if (!nesine && !iddaa) throw new Error("Oranlar alınamadı (Nesine ve iddaa.com yanıt vermedi). İnternet bağlantını kontrol et.");
     adim(Motor.hazir ? "tarama" : "motor");
     await ciz();
-    const ham = await Motor.analiz(link, { nesine: nesine || '{"sg":{"EA":[]}}', iddaa, config });
+    const no = macNo(link);
+    const k = no ? kirp(no, nesine, iddaa) : { nesine: nesine || '{"sg":{"EA":[]}}', iddaa };
+    const ham = await Motor.analiz(link, { nesine: k.nesine, iddaa: k.iddaa, config });
     const r = JSON.parse(ham);
     if (r.hata) throw new Error(r.hata);
     r.zaman = Date.now();
@@ -249,6 +291,7 @@ async function analizEt(link, etiket) {
     $("analizKapat").classList.remove("gizli");
     document.querySelectorAll("#adimlar li.aktif").forEach((li) => (li.className = ""));
   } finally {
+    clearInterval(sayac);
     calisiyor = false;
   }
 }

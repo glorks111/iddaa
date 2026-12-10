@@ -104,7 +104,7 @@ def analiz_et(mac):
         sec = [s for g in grps if g[0].tam and g is not haric for s in g]
         maskeli = [s for s in sec if s.sonuc.get("maske") is not None]
         digerleri = [s for s in sec if s.sonuc.get("maske") is None]
-        M = np.stack([s.sonuc["maske"] for s in maskeli]).astype(np.float64) if maskeli else None
+        M, ters = _sikistir(np.stack([s.sonuc["maske"] for s in maskeli])) if maskeli else (None, None)
         w = np.array([s.p_adil for s in maskeli])
         sabit = float(np.sum(w * np.log(np.maximum(w, 1e-9)))) if maskeli else 0.0
         pa = UZAY[uzay][0]
@@ -113,7 +113,7 @@ def analiz_et(mac):
             c = ctx_uzay(uzay, x, taban)
             t = sabit
             if M is not None:
-                t -= float(np.sum(w * np.log(np.maximum(M @ c[pa], 1e-9))))
+                t -= float(np.sum(w * np.log(np.maximum(M @ np.bincount(ters, c[pa], M.shape[1]), 1e-9))))
             for s in digerleri:
                 pm = max(s.sonuc["fn"](c), 1e-9)
                 t += s.p_adil * math.log(max(s.p_adil, 1e-9) / pm)
@@ -249,6 +249,15 @@ _BILGI_ON = {}
 LOO_HIZLI = True
 
 
+def _sikistir(maskeler):
+    """Maske matrisinin aynı sütunlarını (pazarların hiçbirinin ayırt etmediği ızgara durumlarını)
+    birleştirir: M @ p  ==  M_kisa @ bincount(ters, p). Korner ızgarasında ~38 bin -> birkaç bin sütun."""
+    B = np.ascontiguousarray(np.packbits(np.asarray(maskeler, bool), axis=0).T)
+    anahtar = B.view(np.dtype((np.void, B.shape[1]))).ravel()
+    _, ilk, ters = np.unique(anahtar, return_index=True, return_inverse=True)
+    return np.asarray(maskeler, np.float64)[:, ilk], ters.ravel()
+
+
 def _loo_newton(uzay, grps, adaylar, ctx, UZAY, ctx_uzay):
     """Her aday pazar için 'o pazar hariç' parametre tahmini: x_g = x* + H_(-g)^-1 · ∇L_g(x*) (sınırdaki
     parametreler sabit tutulur). Pazar başına kayıplar tek bir olasılık ızgarasından vektörel hesaplanır."""
@@ -265,7 +274,7 @@ def _loo_newton(uzay, grps, adaylar, ctx, UZAY, ctx_uzay):
                 w.append(s.p_adil)
             else:
                 digerleri.append((i, s))
-    M = np.stack(maskeli).astype(np.float64) if maskeli else None
+    M, ters = _sikistir(np.stack(maskeli)) if maskeli else (None, None)
     w = np.array(w)
     maske_grup = np.array(maske_grup, int)
 
@@ -273,7 +282,7 @@ def _loo_newton(uzay, grps, adaylar, ctx, UZAY, ctx_uzay):
         c = ctx_uzay(uzay, x, ctx)
         out = np.zeros(len(tam))
         if M is not None:
-            q = np.maximum(M @ c[pa], 1e-12)
+            q = np.maximum(M @ np.bincount(ters, c[pa], M.shape[1]), 1e-12)
             np.add.at(out, maske_grup, w * np.log(np.maximum(w, 1e-12) / q))
         for i, s in digerleri:
             pm = max(s.sonuc["fn"](c), 1e-12)
@@ -335,16 +344,17 @@ def _bilgi_turu(grp, uzay):
             for x in xs:
                 k = k * 64 + x
             return k
-        _BILGI_ON[uzay] = (anahtar(izg.T1, izg.T2), anahtar(izg.H, izg.A))
+        def hazirla(k):  # anahtara göre sıralama ve grup sınırları uzay başına bir kez hesaplanır
+            sira = np.argsort(k, kind="stable")
+            sinir = np.flatnonzero(np.diff(k[sira])) + 1
+            return sira, np.r_[0, sinir]
+        _BILGI_ON[uzay] = (hazirla(anahtar(izg.T1, izg.T2)), hazirla(anahtar(izg.H, izg.A)))
     k_yari, k_takim = _BILGI_ON[uzay]
 
     def fonksiyon_mu(m, k):
-        sira = np.argsort(k, kind="stable")
-        ks, ms = k[sira], m[sira].astype(np.int8)
-        sinir = np.flatnonzero(np.diff(ks)) + 1
-        mn = np.minimum.reduceat(ms, np.r_[0, sinir])
-        mx = np.maximum.reduceat(ms, np.r_[0, sinir])
-        return bool(np.all(mn == mx))
+        sira, bas = k
+        ms = m[sira].astype(np.int8)
+        return bool(np.array_equal(np.minimum.reduceat(ms, bas), np.maximum.reduceat(ms, bas)))
     takim = half = False
     for s in grp:
         m = s.sonuc.get("maske")
@@ -494,15 +504,47 @@ def _oyuncu_analizi(pzs, gp):
         # kâr payı 'power' biçiminde: uzun oranlara daha fazla kâr payı yüklenir
         return math.exp(c[ti[tur]] + k[ti[tur]] * math.log(max(pm, 1e-9)))
 
+    # res'in vektörel hali (least_squares sayısal türev için onu yüzlerce kez çağırır)
+    g_tur = [g[0] for g in gozlem]
+    g_ti = np.array([ti[t] for t in g_tur])
+    g_m0 = np.array([oi.get(g[1][0], 0) for g in gozlem])
+    g_m1 = np.array([oi.get(g[1][-1], 0) for g in gozlem])
+    g_n0 = np.array([ai.get(g[1][0], 0) for g in gozlem])
+    g_lo = np.log([1 / g[2] for g in gozlem])
+    maske = {t: np.array([x == t for x in g_tur]) for t in set(g_tur)}
+
     def res(x):
         mu, nu, c, k = ayir(x)
-        r = []
-        for tur, ps, o in gozlem:
-            pm = olas(tur, ps, mu, nu)
-            r.append(math.log(1 / o) - math.log(p_imp(pm, tur, c, k)))
-        r.extend(0.3 * c)
-        r.extend(2.0 * (k - 1))
-        return r
+        m, m2 = mu[g_m0], mu[g_m1]
+        n = nu[g_n0] if na else np.zeros(len(gozlem))
+        em = np.exp(-m)
+        pm = np.zeros(len(gozlem))
+        for t, mk in maske.items():
+            if t == "asist":
+                v = 1 - np.exp(-n)
+            elif t == "asist2":
+                v = 1 - np.exp(-n) * (1 + n)
+            elif t == "gol":
+                v = 1 - em
+            elif t == "ilk":
+                v = m / lam_top * (1 - math.exp(-lam_top))
+            elif t == "2+":
+                v = 1 - em * (1 + m)
+            elif t == "hat":
+                v = 1 - em * (1 + m + m * m / 2)
+            elif t == "iki_yari":
+                v = (1 - np.exp(-m * f)) * (1 - np.exp(-m * (1 - f)))
+            elif t == "cifte":
+                v = 1 - np.exp(-(m + m2))
+            elif t == "gol_veya_asist":
+                v = 1 - np.exp(-(m + n))
+            elif t == "gol_ve_asist":
+                v = (1 - em) * (1 - np.exp(-n))
+            else:
+                continue
+            pm[mk] = v[mk]
+        lp = c[g_ti] + k[g_ti] * np.log(np.maximum(pm, 1e-9))
+        return np.concatenate([g_lo - lp, 0.3 * c, 2.0 * (k - 1)])
 
     x0 = np.concatenate([np.full(no, math.log(0.25)), np.full(na, math.log(0.2)), np.full(nt, 0.1), np.full(nt, 1.0)])
     lo = np.concatenate([np.full(no + na, -8), np.full(nt, -1), np.full(nt, 0.5)])
@@ -528,7 +570,7 @@ def _oyuncu_analizi(pzs, gp):
 
 # ---------------------------------------------------------------- istatistik baremleri
 def _ladder_analizi(pz, isim):
-    from scipy.stats import nbinom
+    from .model import _nb
     kayit = []
     for o in pz["oranlar"]:
         m = re.match(r"(.+?)\s+(\d+)\+$", (o["ad"] or "").strip())
@@ -545,7 +587,7 @@ def _ladder_analizi(pz, isim):
 
     def dagilim(mu, k):
         r = np.arange(N)
-        return nbinom.pmf(r, k, k / (k + mu))
+        return _nb(r, mu, k)
 
     def ust(p, n):
         return float(p[n:].sum())
