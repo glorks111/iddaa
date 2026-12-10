@@ -1,3 +1,6 @@
 __pycache__/
 .onbellek/
 *.pyc
+app/build/
+app/.indirilen/
+app/debug.keystore

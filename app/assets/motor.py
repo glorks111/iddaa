@@ -1,0 +1,29 @@
+"""Uygulama içi köprü: JS tarafı bültenleri indirip /veri altına yazar, burada analiz edilir."""
+import json
+import sys
+import traceback
+
+sys.path.insert(0, "/app")
+from iddaa_bot import veri  # noqa: E402
+from iddaa_bot.analiz import analiz_et  # noqa: E402
+from iddaa_bot.rapor import rapor  # noqa: E402
+
+URLLER = {"nesine": veri.NESINE_BULTEN, "iddaa": veri.IDDAA_EVENTS, "config": veri.IDDAA_MARKET_CONFIG}
+
+
+def calistir(link, dosyalar_json):
+    dosyalar = json.loads(dosyalar_json)  # {url: yol}
+    veri.GETIR = lambda url, referer=None: open(dosyalar[url], encoding="utf-8").read()
+    try:
+        no = veri.mac_no(link)
+    except Exception as e:  # noqa: BLE001
+        return json.dumps({"hata": str(e)})
+    try:
+        mac = veri.mac_verisi(no)
+    except Exception as e:  # noqa: BLE001
+        return json.dumps({"hata": f"{no} numaralı maç bültende bulunamadı. Maç başlamış ya da bülten dışı olabilir. ({e})"})
+    try:
+        md = rapor(analiz_et(mac))
+    except Exception:  # noqa: BLE001
+        return json.dumps({"hata": "Analiz sırasında hata:\n" + traceback.format_exc()[-1500:]})
+    return json.dumps({"no": no, "baslik": f"{mac['ev']} - {mac['dep']}", "tarih": mac.get("tarih", ""), "md": md})

@@ -1,0 +1,49 @@
+:root { --zemin:#0f1418; --kart:#182027; --kart2:#1f2a33; --yazi:#e6edf2; --soluk:#8fa1ae; --vurgu:#2fbf71; --uyari:#f0b429; --kirmizi:#ef5b5b; --cizgi:#2a3742; }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html,body { margin:0; background:var(--zemin); color:var(--yazi); font:15px/1.45 system-ui,-apple-system,Roboto,sans-serif; }
+header { position:sticky; top:0; z-index:5; display:flex; align-items:center; gap:8px; padding:12px 12px; background:#0b1014; border-bottom:1px solid var(--cizgi); }
+header h1 { flex:1; margin:0; font-size:17px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ikon { background:none; border:0; color:var(--yazi); font-size:26px; width:40px; height:36px; line-height:1; padding:0; }
+main { padding:14px 12px 40px; }
+.gizli { display:none !important; }
+.kart { background:var(--kart); border:1px solid var(--cizgi); border-radius:14px; padding:14px; }
+label { display:block; font-weight:600; margin-bottom:8px; }
+.satir { display:flex; gap:8px; }
+input { flex:1; min-width:0; background:var(--zemin); color:var(--yazi); border:1px solid var(--cizgi); border-radius:10px; padding:12px; font-size:15px; }
+input:focus { outline:2px solid var(--vurgu); border-color:transparent; }
+button { font:inherit; cursor:pointer; }
+.ikincil { background:var(--kart2); color:var(--yazi); border:1px solid var(--cizgi); border-radius:10px; padding:10px 12px; }
+.ana-btn { width:100%; margin-top:12px; background:var(--vurgu); color:#062313; border:0; border-radius:12px; padding:14px; font-size:16px; font-weight:700; }
+.ana-btn:disabled { opacity:.5; }
+.durum { display:flex; align-items:center; gap:10px; margin-top:12px; color:var(--soluk); }
+.donen { width:18px; height:18px; border:3px solid var(--cizgi); border-top-color:var(--vurgu); border-radius:50%; animation:don 0.9s linear infinite; flex:none; }
+@keyframes don { to { transform:rotate(360deg); } }
+.hata { margin-top:12px; color:var(--kirmizi); white-space:pre-wrap; font-size:13px; }
+.not { color:var(--soluk); font-size:13px; margin:10px 0 0; }
+.bolum { font-size:14px; text-transform:uppercase; letter-spacing:.05em; color:var(--soluk); margin:22px 2px 8px; }
+.gecmis { list-style:none; margin:0; padding:0; }
+.gecmis li { background:var(--kart); border:1px solid var(--cizgi); border-radius:12px; padding:12px; margin-bottom:8px; display:flex; gap:10px; align-items:center; }
+.gecmis li .g-metin { flex:1; min-width:0; }
+.gecmis li b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.gecmis li small { color:var(--soluk); }
+.gecmis li .sil { background:none; border:0; color:var(--soluk); font-size:20px; }
+.arac { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; }
+#rapor h1 { font-size:19px; margin:4px 0 6px; }
+#rapor h2 { font-size:16px; margin:0; }
+#rapor h3 { font-size:14.5px; margin:16px 0 6px; color:var(--uyari); }
+#rapor p, #rapor li { font-size:14px; }
+#rapor ul { padding-left:20px; }
+#rapor code { background:var(--kart2); padding:1px 4px; border-radius:4px; font-size:12.5px; }
+#rapor blockquote { margin:10px 0; padding:8px 12px; border-left:3px solid var(--uyari); background:var(--kart); color:var(--soluk); }
+#rapor details.bolum-kutu { background:var(--kart); border:1px solid var(--cizgi); border-radius:12px; margin:10px 0; padding:0 12px; }
+#rapor details.bolum-kutu > summary { padding:12px 0; list-style:none; display:flex; justify-content:space-between; }
+#rapor details.bolum-kutu > summary::after { content:"＋"; color:var(--soluk); }
+#rapor details.bolum-kutu[open] > summary::after { content:"－"; }
+#rapor details.bolum-kutu[open] { padding-bottom:10px; }
+#rapor details.yildiz { border-color:var(--vurgu); background:#13261c; }
+.tablo { overflow-x:auto; margin:8px -4px; }
+table { border-collapse:collapse; font-size:12.5px; min-width:100%; }
+th, td { border-bottom:1px solid var(--cizgi); padding:6px 7px; text-align:left; vertical-align:top; }
+th { color:var(--soluk); font-weight:600; white-space:nowrap; }
+td { white-space:nowrap; }
+td:first-child, td:nth-child(2) { white-space:normal; min-width:110px; }

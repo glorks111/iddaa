@@ -15,6 +15,9 @@ NESINE_BULTEN = "https://cdnbulten.nesine.com/api/bulten/getprebultenfull"
 IDDAA_EVENTS = "https://sportsbookv2.iddaa.com/sportsbook/events?st=1&type=0&version=0"
 IDDAA_MARKET_CONFIG = "https://sportsbookv2.iddaa.com/sportsbook/get_market_config"
 
+# Telefon uygulamasında (Pyodide) ağ erişimi bu fonksiyonla yapılır: GETIR(url, referer) -> str
+GETIR = None
+
 ONBELLEK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".onbellek")
 
 
@@ -33,6 +36,8 @@ def mac_no(link_veya_no):
 
 
 def _getir(url, ad, max_yas=120, referer=None):
+    if GETIR is not None:
+        return json.loads(GETIR(url, referer))
     os.makedirs(ONBELLEK, exist_ok=True)
     yol = os.path.join(ONBELLEK, ad)
     if os.path.exists(yol) and time.time() - os.path.getmtime(yol) < max_yas:

@@ -5,7 +5,18 @@ Bir maçın **bütün** iddaa oranlarını (MS, İY, 2Y, çifte şans, handikap,
 aralık / tek-çift, oyuncu golcü pazarları, şut-faul-taç-kale vuruşu-ofsayt-kurtarış baremleri, özel bahisler)
 birbiriyle çapraz karşılaştırır, tutarsızlıkları (anomalileri) bulur ve tahmin üretir.
 
-## Telefondan kullanım (link yapıştır → rapor gelsin)
+## Android uygulaması (APK)
+**İndir:** https://github.com/glorks111/iddaa/releases/download/apk/iddaa-anomali.apk
+
+Linki yapıştır → **Analiz et**. Analiz motoru (bu depodaki Python kodu) telefonun içinde Pyodide ile çalışır; internet
+yalnızca oranları (Nesine tam bülten + iddaa.com) indirmek için kullanılır. Nesine / iddaa.com uygulamasından
+**Paylaş → İddaa Anomali** ile de link gönderilebilir. Son 40 analiz telefonda saklanır.
+- Kaynak: `app/` (WebView kabuğu `app/src`, arayüz `app/assets`), derleme `app/build.sh` (gradle'sız:
+  javac → d8 → aapt2 → apksigner). `main`'e her push'ta `.github/workflows/apk.yml` derleyip yukarıdaki linke koyar.
+- İmza anahtarı repoda değil, Actions önbelleğinde. Önbellek silinirse yeni anahtar üretilir; o zaman eski
+  uygulamayı kaldırıp yenisini kurmak gerekir.
+
+## Telefondan kullanım, GitHub üzerinden (link yapıştır → rapor gelsin)
 1. Bu sayfayı aç (ana ekrana kısayol olarak ekleyebilirsin):
    **https://github.com/glorks111/iddaa/issues/new?template=analiz.yml**
 2. Maç linkini (nesine / iddaa.com / mackolik ya da sadece maç no) yapıştır, **Create / Oluştur**'a bas.

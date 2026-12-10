@@ -1,0 +1,66 @@
+name: APK
+
+# Uygulama ya da analiz motoru değişince APK derlenir ve "apk" sürümüne yüklenir:
+# https://github.com/glorks111/iddaa/releases/download/apk/iddaa-anomali.apk
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "iddaa_bot/**"
+      - "tools/ikon.py"
+      - ".github/workflows/apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Android SDK parçaları
+        run: |
+          SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SM" ] || SM="$(ls -d $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager | head -1)"
+          yes | "$SM" "build-tools;35.0.0" "platforms;android-34" > /dev/null
+
+      - name: Pyodide önbelleği
+        uses: actions/cache@v4
+        with:
+          path: app/.indirilen
+          key: pyodide-0.27.2
+
+      # İmza anahtarı repoda değil, Actions önbelleğinde durur (aynı anahtar = uygulama üstüne güncellenir).
+      - name: İmza anahtarı
+        id: ks
+        uses: actions/cache@v4
+        with:
+          path: app/debug.keystore
+          key: imza-anahtari-v1
+
+      - name: Derle
+        run: ./app/build.sh
+
+      - name: Sürüme yükle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/iddaa-anomali.apk iddaa-anomali.apk
+          gh release delete apk --yes --cleanup-tag 2>/dev/null || true
+          gh release create apk iddaa-anomali.apk --target "$GITHUB_SHA" --title "İddaa Anomali APK" \
+            --notes "Son derleme: ${GITHUB_SHA::7} ($(date -u '+%d.%m.%Y %H:%M') UTC). İndir: iddaa-anomali.apk"

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>İddaa Anomali</title>
+<link rel="stylesheet" href="stil.css">
+</head>
+<body>
+<header>
+  <button id="geriBtn" class="ikon gizli" aria-label="Geri">‹</button>
+  <h1 id="baslik">İddaa Anomali</h1>
+  <button id="paylasBtn" class="ikon gizli" aria-label="Paylaş">⇪</button>
+</header>
+
+<main id="ana">
+  <section class="kart">
+    <label for="link">Maç linki</label>
+    <div class="satir">
+      <input id="link" type="text" inputmode="url" autocomplete="off" placeholder="nesine / iddaa.com / mackolik linki ya da maç no">
+      <button id="yapistir" class="ikincil">Yapıştır</button>
+    </div>
+    <button id="analizBtn" class="ana-btn">Analiz et</button>
+    <div id="durum" class="durum gizli"><div class="donen"></div><span id="durumYazi"></span></div>
+    <div id="hata" class="hata gizli"></div>
+    <p class="not">Bütün oranlar birbiriyle ikili, üçlü ve dörtlü kombinasyonlarla çapraz taranır; en üstte
+      <b>Beş tahmin</b> (MS, İY/MS, Alt/Üst, KG, Skor), altında anomaliler.</p>
+  </section>
+
+  <section>
+    <h2 class="bolum">Son analizler</h2>
+    <ul id="gecmis" class="gecmis"></ul>
+    <p id="gecmisBos" class="not">Henüz analiz yok.</p>
+  </section>
+</main>
+
+<main id="raporEkrani" class="gizli">
+  <div class="arac">
+    <span id="raporZaman" class="not"></span>
+    <button id="tekrarBtn" class="ikincil">Güncel oranlarla tekrar</button>
+  </div>
+  <article id="rapor"></article>
+</main>
+
+<script src="marked.umd.js"></script>
+<script src="pyodide/pyodide.js"></script>
+<script src="uygulama.js"></script>
+</body>
+</html>
