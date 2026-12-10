@@ -19,6 +19,109 @@ def _secenek_bul(satirlar, st, ad_bas):
     return None
 
 
+def _bes_tahmin(a, w):
+    """MS, İY/MS, Alt/Üst, KG, Skor: en olası seçenek + en iyi fiyatlı yol."""
+    m, ctx = a["mac"], a["ctx"]
+    pg = ctx.get("pg")
+    if pg is None:
+        return
+    tm, en_iyi = a["tipik_marj"], a.get("en_iyi", {})
+    S = [s for s in a["satirlar"] if s.p_model is not None and s.oran and s.oran > 1.0001]
+
+    def bul(st, ad, sov=None):
+        for s in S:
+            if s.st == st and s.ad == ad and (sov is None or abs((s.sov or 0) - sov) < 1e-6):
+                return s
+        return None
+
+    def satir(s, p=None):
+        p = s.p_model if p is None else p
+        t = f"**{s.ad} @{s.oran:.2f}** (%{100 * p:.0f}, adil oran {1 / max(p, 1e-9):.2f})"
+        b = en_iyi.get(id(s))
+        if b and b[0] > s.oran * 1.005:
+            t += f" · aynı olayın en iyi fiyatı: **{b[0]:.2f}** ({b[1]})"
+        return t
+
+    def goreli(s):
+        return s.oran * s.p_model * tm - 1
+
+    H, A, T = GOL.H, GOL.A, GOL.T
+    w("## ⭐ Beş tahmin")
+    # 1) Maç sonucu
+    ms = [x for x in (bul(1, "1"), bul(1, "0"), bul(1, "2")) if x]
+    if ms:
+        en = max(ms, key=lambda s: s.p_model)
+        t = "**Maç Sonucu:** " + satir(en) + " — " + " · ".join(f"{s.ad} %{100 * s.p_model:.0f}" for s in ms)
+        ikinci = "0" if en.ad != "0" else (sorted(ms, key=lambda s: -s.p_model)[1].ad if len(ms) > 1 else "")
+        cs = [s for s in S if s.st == 92 and set(s.ad.split("-")) == {en.ad, ikinci}]
+        if cs:
+            g = max(cs, key=lambda s: s.p_model)
+            t += f"; daha güvenli: Çifte Şans {satir(g)}"
+        w("- " + t)
+    # 2) İY/MS
+    iyms = [s for s in S if s.st == 90]
+    if iyms:
+        iyms.sort(key=lambda s: -s.p_model)
+        t = "**İY/MS:** " + satir(iyms[0]) + " — sonra " + ", ".join(
+            f"{s.ad} %{100 * s.p_model:.0f} @{s.oran:.2f}" for s in iyms[1:3])
+        iy = [s for s in S if s.st == 88]
+        if iy:
+            t += "; yalnız ilk yarı: " + satir(max(iy, key=lambda s: s.p_model))
+        w("- " + t)
+    # 3) Alt/Üst
+    au = [s for s in (bul(101, "2.5 Üst", 2.5), bul(101, "2.5 Alt", 2.5)) if s]
+    if au:
+        en = max(au, key=lambda s: s.p_model)
+        t = "**Alt/Üst:** " + satir(en)
+        deg = [s for s in S if s.st == 101 and s.p_model >= 0.5 and s.oran >= 1.25]
+        if deg:
+            d = max(deg, key=goreli)
+            if d is not en:
+                t += f"; fiyatı en iyi barem: {satir(d)} (göreli {100 * goreli(d):+.1f}%)"
+        w("- " + t)
+    # 4) KG
+    kg = [s for s in (bul(89, "KG Var"), bul(89, "KG Yok")) if s]
+    if kg:
+        en = max(kg, key=lambda s: s.p_model)
+        w("- **KG:** " + satir(en))
+    # 5) Skor
+    pv = {}
+    for h in range(7):
+        for d in range(7):
+            pv[(h, d)] = float(pg[(H == h) & (A == d)].sum())
+    sirali = sorted(pv, key=lambda k: -pv[k])
+    p_ms = {"1": float(pg[H > A].sum()), "0": float(pg[H == A].sum()), "2": float(pg[H < A].sum())}
+    ms_sec = max(p_ms, key=p_ms.get)
+    ust = float(pg[T > 2.5].sum()) >= 0.5
+    kgv = float(pg[(H > 0) & (A > 0)].sum()) >= 0.5
+
+    def uygun(k, au_k=True, kg_k=True):
+        h, d = k
+        r = "1" if h > d else ("0" if h == d else "2")
+        return r == ms_sec and (not au_k or (h + d > 2.5) == ust) and (not kg_k or (h > 0 and d > 0) == kgv)
+
+    def skor_metni(k):
+        s = bul(86, f"{k[0]}:{k[1]}")
+        o = f" @{s.oran:.2f}" if s else ""
+        b = en_iyi.get(id(s)) if s else None
+        if b and s and b[0] > s.oran * 1.005:
+            o += f" (en iyi fiyat **{b[0]:.2f}**: {b[1]})"
+        return f"{k[0]}-{k[1]} %{100 * pv[k]:.1f}{o}"
+
+    tutarli, aciklama = sirali[0], "en olası skor"
+    for au_k, kg_k, ac in ((True, True, "MS, Alt/Üst ve KG tahminleriyle uyumlu en olası skor"),
+                           (True, False, "MS ve Alt/Üst ile uyumlu en olası skor; üçü birlikte mümkün değil"),
+                           (False, True, "MS ve KG ile uyumlu en olası skor; üçü birlikte mümkün değil"),
+                           (False, False, "MS ile uyumlu en olası skor")):
+        k = next((k for k in sirali if uygun(k, au_k, kg_k)), None)
+        if k:
+            tutarli, aciklama = k, ac
+            break
+    w(f"- **Skor:** **{tutarli[0]}-{tutarli[1]}** ({aciklama}) — en olasılar: "
+      + " · ".join(skor_metni(k) for k in sirali[:4]))
+    w("")
+
+
 def rapor(a, en_cok=15):
     m = a["mac"]
     gp, kp, ctx = a["gp"], a["kp"], a["ctx"]
@@ -43,6 +146,7 @@ def rapor(a, en_cok=15):
           (f" · Korner **9.5 {'Üst' if ctx['pk'][KORNER.T > 9.5].sum() >= 0.5 else 'Alt'}** "
            f"(%{100 * max(float(ctx['pk'][KORNER.T > 9.5].sum()), 1 - float(ctx['pk'][KORNER.T > 9.5].sum())):.0f})" if kp else ""))
         w("")
+        _bes_tahmin(a, w)
 
     # ------------------------------------------------ modelin okuduğu maç
     w("## 1. Oranların birlikte anlattığı maç")

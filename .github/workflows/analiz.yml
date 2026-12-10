@@ -1,0 +1,130 @@
+name: Maç analizi
+
+# Issue açıp maç linkini yapıştırınca (ya da bir issue'ya link / "tekrar" yorumu yazınca) analiz çalışır,
+# rapor issue'ya yorum olarak eklenir. Yalnızca depo sahibi tetikleyebilir.
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: analiz-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  analiz:
+    if: github.actor == github.repository_owner && github.event.issue.pull_request == null
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      ISSUE: ${{ github.event.issue.number }}
+      ISSUE_BODY: ${{ github.event.issue.body }}
+      ISSUE_TITLE: ${{ github.event.issue.title }}
+      COMMENT_BODY: ${{ github.event.comment.body }}
+      COMMENT_ID: ${{ github.event.comment.id }}
+    steps:
+      - name: Linki bul
+        id: link
+        run: |
+          python3 - <<'PY'
+          import os, re
+          yorum = os.environ.get("COMMENT_BODY", "")
+          sayi = re.compile(r"\d{6,8}")
+          if yorum:
+              if sayi.search(yorum):
+                  kaynaklar = [yorum]
+              elif re.search(r"\btekrar\b", yorum, re.I):
+                  kaynaklar = [os.environ.get("ISSUE_BODY", ""), os.environ.get("ISSUE_TITLE", "")]
+              else:
+                  kaynaklar = []  # link ya da "tekrar" içermeyen yorumlar analizi tetiklemez
+          else:
+              kaynaklar = [os.environ.get("ISSUE_BODY", ""), os.environ.get("ISSUE_TITLE", "")]
+          link = ""
+          for k in kaynaklar:
+              m = re.search(r"https?://\S+", k or "") or re.search(r"\b\d{6,8}\b", k or "")
+              if m and re.search(r"\d{6,8}", m.group(0)):
+                  link = m.group(0).rstrip(").,")
+                  break
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"link={link}\n")
+          print("link:", link or "(yok)")
+          PY
+
+      - name: Başladı işareti
+        if: steps.link.outputs.link != ''
+        run: |
+          if [ -n "$COMMENT_ID" ]; then
+            gh api -X POST "repos/$REPO/issues/comments/$COMMENT_ID/reactions" -f content=eyes >/dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$ISSUE/reactions" -f content=eyes >/dev/null
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.link.outputs.link != ''
+
+      - uses: actions/setup-python@v5
+        if: steps.link.outputs.link != ''
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Kurulum
+        if: steps.link.outputs.link != ''
+        run: pip install -r requirements.txt
+
+      - name: Analiz
+        id: analiz
+        if: steps.link.outputs.link != ''
+        env:
+          LINK: ${{ steps.link.outputs.link }}
+        run: |
+          set -o pipefail
+          python analiz.py "$LINK" > cikti.txt 2> hata.txt
+          no=$(ls -t raporlar/*.md | head -1)
+          echo "rapor=$no" >> "$GITHUB_OUTPUT"
+
+      - name: Raporu yaz
+        if: steps.analiz.outcome == 'success'
+        env:
+          RAPOR: ${{ steps.analiz.outputs.rapor }}
+        run: |
+          python3 - <<'PY'
+          import os
+          md = open(os.environ["RAPOR"], encoding="utf-8").read()
+          baslik = md.splitlines()[0].lstrip("# ").strip()
+          ek = f"\n\n---\n_Oranlar analiz anında alındı. Tekrar analiz için bu issue'ya **tekrar** yaz; başka maç için yeni link yapıştır._"
+          if len(md) + len(ek) > 64000:
+              md = md[:64000 - len(ek) - 200] + "\n\n…(rapor kısaltıldı; tamamı Actions çıktısında)"
+          open("yorum.md", "w", encoding="utf-8").write(md + ek)
+          open("baslik.txt", "w", encoding="utf-8").write(baslik)
+          PY
+          gh api -X POST "repos/$REPO/issues/$ISSUE/comments" -F body=@yorum.md >/dev/null
+          if [ "$ISSUE_TITLE" = "Analiz" ]; then
+            gh api -X PATCH "repos/$REPO/issues/$ISSUE" -f title="$(cat baslik.txt)" >/dev/null
+          fi
+
+      - name: Rapor dosyası
+        if: steps.analiz.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapor
+          path: raporlar/*.md
+
+      - name: Hata bildir
+        if: failure() && steps.link.outputs.link != ''
+        run: |
+          {
+            echo "❌ Analiz yapılamadı. Maç başlamış ya da bültenden kalkmış olabilir (maç öncesi bültende yoksa oranlar alınamaz)."
+            echo
+            echo '```'
+            tail -n 25 hata.txt 2>/dev/null || true
+            echo '```'
+          } > hata.md
+          gh api -X POST "repos/$REPO/issues/$ISSUE/comments" -F body=@hata.md >/dev/null

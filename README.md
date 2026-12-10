@@ -5,7 +5,17 @@ Bir maçın **bütün** iddaa oranlarını (MS, İY, 2Y, çifte şans, handikap,
 aralık / tek-çift, oyuncu golcü pazarları, şut-faul-taç-kale vuruşu-ofsayt-kurtarış baremleri, özel bahisler)
 birbiriyle çapraz karşılaştırır, tutarsızlıkları (anomalileri) bulur ve tahmin üretir.
 
-## Kullanım
+## Telefondan kullanım (link yapıştır → rapor gelsin)
+1. Bu sayfayı aç (ana ekrana kısayol olarak ekleyebilirsin):
+   **https://github.com/glorks111/iddaa/issues/new?template=analiz.yml**
+2. Maç linkini (nesine / iddaa.com / mackolik ya da sadece maç no) yapıştır, **Create / Oluştur**'a bas.
+3. 1-2 dakika içinde rapor aynı sayfaya yorum olarak gelir (GitHub bildirimi de düşer). En üstte
+   **⭐ Beş tahmin** (MS, İY/MS, Alt/Üst, KG, Skor), altında bütün anomaliler.
+- Aynı maçı güncel oranlarla tekrar analiz etmek için o issue'ya `tekrar` yaz; başka maç için yoruma yeni link yapıştır.
+- Yalnızca depo sahibi tetikleyebilir (`.github/workflows/analiz.yml`). Maç başladıysa oranlar bültenden kalktığı
+  için analiz yapılamaz.
+
+## Bilgisayardan kullanım
 ```bash
 pip install -r requirements.txt
 python analiz.py https://www.iddaa.com/program/futbol/mac-detay/1/3365907/tum-oranlar

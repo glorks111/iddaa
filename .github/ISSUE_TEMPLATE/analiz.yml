@@ -1,0 +1,12 @@
+name: Maç analizi
+description: Maç linkini yapıştır, bot bütün oranları çapraz tarayıp raporu buraya yorum olarak yazsın.
+title: "Analiz"
+body:
+  - type: input
+    id: link
+    attributes:
+      label: Maç linki
+      description: nesine.com, iddaa.com veya mackolik maç linki (ya da sadece maç numarası)
+      placeholder: https://www.nesine.com/iddaa/detail/3365919
+    validations:
+      required: true

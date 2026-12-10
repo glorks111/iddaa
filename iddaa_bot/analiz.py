@@ -228,7 +228,7 @@ def analiz_et(mac):
 
     return {"kombinasyon": kombinasyon, "mac": mac, "gp": gp, "kp": kp, "cp": cp, "ctx": ctx, "satirlar": tum,
             "gol_pz": gol_pz, "korner_pz": korner_pz, "kart_pz": kart_pz,
-            "tipik_marj": tipik_marj, "pazar_uyum": pazar_uyum, "ayni": ayni, "ters": ters, "dutch": dutch,
+            "tipik_marj": tipik_marj, "pazar_uyum": pazar_uyum, "ayni": ayni, "ters": ters, "dutch": dutch, "en_iyi": en_iyi,
             "oyuncu": oyuncu, "ladder": ladder, "atlanan": atlanan}
 
 
