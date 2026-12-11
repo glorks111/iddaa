@@ -129,18 +129,39 @@ function hareket(no) {
 
 // ================================================================ dünya piyasası (football-data.co.uk, ücretsiz)
 const DUNYA_ANAHTAR = "dunya_v1";
-const Dunya = { maclar: null, zaman: 0, es: {} };
+const Dunya = { maclar: null, zaman: 0, es: {}, hata: null, yukleniyor: false };
 
-async function dunyaYukle() {
+async function dunyaYukle(zorla) {
+  if (Dunya.yukleniyor) return;
   try {
     const k = JSON.parse(localStorage.getItem(DUNYA_ANAHTAR) || "null");
-    if (k && Date.now() - k.zaman < 6 * 3600000) { Dunya.maclar = k.maclar; Dunya.zaman = k.zaman; return; }
+    if (k && !k.alindi) k.alindi = k.zaman;
+    if (!zorla && k && Date.now() - k.alindi < 3 * 3600000) { Dunya.maclar = k.maclar; Dunya.zaman = k.zaman; return; }
   } catch (e) { /* yeniden indir */ }
-  const metinler = await Promise.all(DUNYA_URL.map((u) => indir(u, false, "dünya oranları")));
-  if (!metinler.some(Boolean)) return;
-  Dunya.maclar = dunyaMaclari(metinler);
-  Dunya.zaman = Date.now();
-  try { localStorage.setItem(DUNYA_ANAHTAR, JSON.stringify({ zaman: Dunya.zaman, maclar: Dunya.maclar })); } catch (e) { /* yer yok */ }
+  Dunya.yukleniyor = true; Dunya.hata = null;
+  try {
+    let kaynak = DUNYA_AYNA;
+    let metinler = await Promise.all(DUNYA_DOSYA.map((f) => indir(DUNYA_AYNA + f, false)));
+    let zaman = 0;
+    if (metinler.some(Boolean)) {
+      const z = await indir(DUNYA_AYNA + "zaman.txt", false);
+      zaman = z ? Date.parse(z.trim()) || 0 : 0;
+    } else {
+      kaynak = DUNYA_SITE;
+      metinler = await Promise.all(DUNYA_DOSYA.map((f) => indir(DUNYA_SITE + f, false)));
+    }
+    const maclar = metinler.some(Boolean) ? dunyaMaclari(metinler) : [];
+    if (!maclar.length) {
+      Dunya.hata = "Dünya oranları indirilemedi (GitHub ve football-data.co.uk). İnternet bağlantını kontrol edip ↻ Yenile'ye bas.";
+      return;
+    }
+    Dunya.maclar = maclar;
+    Dunya.zaman = zaman || Date.now();
+    console.log("dünya oranları: " + maclar.length + " maç, kaynak " + kaynak);
+    try { localStorage.setItem(DUNYA_ANAHTAR, JSON.stringify({ alindi: Date.now(), zaman: Dunya.zaman, maclar })); } catch (e) { /* yer yok */ }
+  } finally {
+    Dunya.yukleniyor = false;
+  }
 }
 
 function dunyaEsle() {
@@ -307,7 +328,7 @@ function listeCiz() {
   $("dusenBtn").textContent = Liste.dusen ? "✕ Tüm maçlar" : `📉 Oranı düşenler (${dusenSayi})`;
   $("dusenBtn").classList.toggle("acik", Liste.dusen);
   const degerSayi = maclar.filter((m) => enDeger(m.no)).length;
-  $("degerBtn").textContent = Liste.deger ? "✕ Tüm maçlar" : `💎 Dünyadan cömert (${Dunya.maclar ? degerSayi : "…"})`;
+  $("degerBtn").textContent = Liste.deger ? "✕ Tüm maçlar" : `💎 Dünyadan cömert (${Dunya.maclar ? degerSayi : Dunya.hata ? "!" : "…"})`;
   $("degerBtn").classList.toggle("acik", Liste.deger);
   $("degerBtn").hidden = Liste.dusen;
   $("dusenBtn").hidden = Liste.deger;
@@ -322,8 +343,8 @@ function listeCiz() {
       }).join("")}</div>` : "";
     }
     $("maclar").innerHTML = secili.length ? `<div class="lig"><div class="lig-baslik">💎 Nesine'nin dünya piyasasından yüksek oran verdiği maçlar</div>${secili.map((m) => macKart(m)).join("")}</div>`
-      : `<p class="bilgi">${Dunya.maclar ? "Şu an Nesine'nin dünya piyasasından %3+ cömert olduğu maç yok. Bu normal: Nesine maç sonucunda ortalama %20 civarı kâr payı alıyor (dünya bürolarında %3-6), fırsat nadir çıkar. Oranı düşen maçlarda ya da Nesine oranı geç güncellediğinde çıkar; listeyi ara ara kontrol et." : "Dünya oranları yükleniyor…"}</p>${yakin}`;
-    $("bultenDurum").textContent = `Dünya piyasası · ${Object.keys(Dunya.es).length} maç eşleşti · dosya ${Dunya.zaman ? zamanYazi(Dunya.zaman) : "-"}`;
+      : `<p class="bilgi">${Dunya.maclar ? "Şu an Nesine'nin dünya piyasasından %3+ cömert olduğu maç yok. Bu normal: Nesine maç sonucunda ortalama %20 civarı kâr payı alıyor (dünya bürolarında %3-6), fırsat nadir çıkar. Oranı düşen maçlarda ya da Nesine oranı geç güncellediğinde çıkar; listeyi ara ara kontrol et." : (Dunya.hata || "Dünya oranları yükleniyor…")}</p>${yakin}`;
+    $("bultenDurum").textContent = `Dünya piyasası · ${Object.keys(Dunya.es).length} maç eşleşti · ${Dunya.zaman ? "oranlar " + zamanYazi(Dunya.zaman) : Dunya.hata ? "indirilemedi" : "yükleniyor"}`;
     return;
   }
   if (Liste.dusen) {
@@ -356,7 +377,8 @@ async function listeYukle(zorla) {
     await bultenAl(zorla ? 0 : 60);
     dunyaEsle();
     listeCiz();
-    if (!Dunya.maclar) dunyaYukle().then(() => { dunyaEsle(); listeCiz(); }).catch((e) => console.log("dünya: " + e.message));
+    if (!Dunya.maclar || zorla) dunyaYukle(zorla).then(() => { dunyaEsle(); listeCiz(); })
+      .catch((e) => { Dunya.hata = "Dünya oranları alınamadı: " + e.message; listeCiz(); });
   } catch (e) {
     $("bultenDurum").textContent = e.message;
     if (!Bulten.veri) $("maclar").innerHTML = `<p class="bilgi">Maç listesi alınamadı. İnternet bağlantını kontrol edip ↻ Yenile'ye bas.</p>`;

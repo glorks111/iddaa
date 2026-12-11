@@ -1,0 +1,41 @@
+name: Dünya oranları
+
+# football-data.co.uk'un ücretsiz yaklaşan maç oran dosyalarını 'veri' dalına kopyalar. Uygulama bunları
+# raw.githubusercontent.com'dan okur (site Türkiye'den her zaman açılmayabiliyor). Her 3 saatte bir.
+on:
+  schedule:
+    - cron: "23 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dunya
+  cancel-in-progress: false
+
+jobs:
+  kopyala:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: İndir
+        run: |
+          set -e
+          mkdir veri && cd veri
+          for f in fixtures.csv new_league_fixtures.csv; do
+            curl -sSfL --retry 4 --retry-delay 10 -A "Mozilla/5.0" "https://www.football-data.co.uk/$f" -o "$f"
+            head -1 "$f" | grep -Eq "HomeTeam|Home," || { echo "$f beklenen biçimde değil"; head -c 300 "$f"; exit 1; }
+            echo "$f: $(wc -l < "$f") satır"
+          done
+          date -u +%Y-%m-%dT%H:%M:%SZ > zaman.txt
+      - name: veri dalına yaz
+        run: |
+          set -e
+          cd veri
+          git init -q -b veri
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Dünya oranları $(cat zaman.txt)"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" veri

@@ -2,7 +2,10 @@
 // ortalaması) ile Nesine oranlarının karşılaştırılması. Dosyalar haftada ~2 kez güncellenir.
 "use strict";
 
-const DUNYA_URL = ["https://www.football-data.co.uk/fixtures.csv", "https://www.football-data.co.uk/new_league_fixtures.csv"];
+// Önce GitHub kopyası ('veri' dalı, her 3 saatte bir Actions günceller), olmazsa sitenin kendisi
+const DUNYA_AYNA = "https://raw.githubusercontent.com/glorks111/iddaa/veri/";
+const DUNYA_SITE = "https://www.football-data.co.uk/";
+const DUNYA_DOSYA = ["fixtures.csv", "new_league_fixtures.csv"];
 const DUNYA_DEGER_ESIK = 0.03; // Nesine oranı dünyanın adil oranından en az %3 yüksekse işaretlenir
 
 function csvOku(metin) {
