@@ -134,7 +134,8 @@ const Motor = {
 };
 
 // ================================================================ maç listesi
-const Liste = { gun: null, ara: "", derin: true };
+// varsayılan: bültendeki BÜTÜN maçlar; "sadece derin" seçimi hatırlanır
+const Liste = { gun: null, ara: "", derin: (() => { try { return localStorage.getItem("sadeceDerin") === "1"; } catch (e) { return false; } })() };
 
 function macKart(m) {
   const derin = m.pazar >= DERIN_PAZAR;
@@ -143,7 +144,7 @@ function macKart(m) {
   if (m.alt && m.ust) alt.push(`A ${oran(m.alt)} Ü ${oran(m.ust)}`);
   if (m.kgVar) alt.push(`KG ${oran(m.kgVar)}`);
   return `<div class="mac" data-no="${m.no}">
-    ${derin ? `<span class="derin">${m.pazar} PAZAR</span>` : ""}
+    <span class="derin${derin ? "" : " az"}">${m.pazar} PAZAR</span>
     <div class="saat"><b>${esc(m.saat)}</b><small>MBS ${esc(m.mbs || "-")}</small></div>
     <div class="takimlar"><div>${esc(m.ev)}</div><div>${esc(m.dep)}</div><small>${esc(alt.join(" · ") || m.pazar + " pazar")}</small></div>
     <div class="oranlar">${ms}</div>
@@ -184,7 +185,7 @@ function listeCiz() {
       <div class="lig-baslik">${bayrak(g.cc)} ${esc(g.lig)}${g.gun ? " · " + esc(g.gun.slice(0, 5)) : ""}</div>
       ${g.maclar.map(macKart).join("")}</div>`).join("")
     : `<p class="bilgi">${ara ? "Aramaya uyan maç yok." : "Bu gün için maç yok."}${Liste.derin ? " “Sadece derin analizli maçlar” filtresini kapatarak bütün maçları görebilirsin." : ""}</p>`;
-  $("bultenDurum").textContent = `Nesine bülteni · ${maclar.length} futbol maçı · güncelleme ${zamanYazi(Bulten.zaman).slice(6)} · maça dokun, analiz başlasın`;
+  $("bultenDurum").textContent = `Nesine bülteni · ${maclar.length} futbol maçının hepsi${Liste.derin ? ` (filtre açık: yalnızca ${DERIN_PAZAR}+ pazarlı maçlar gösteriliyor)` : ""} · güncelleme ${zamanYazi(Bulten.zaman).slice(6)} · maça dokun, analiz başlasın`;
 }
 
 async function listeYukle(zorla) {
@@ -602,7 +603,12 @@ $("gunler").addEventListener("click", (e) => {
   window.scrollTo({ top: 0 });
 });
 $("ara").addEventListener("input", () => { Liste.ara = $("ara").value.trim(); listeCiz(); });
-$("sadeceDerin").addEventListener("change", () => { Liste.derin = $("sadeceDerin").checked; listeCiz(); });
+$("sadeceDerin").checked = Liste.derin;
+$("sadeceDerin").addEventListener("change", () => {
+  Liste.derin = $("sadeceDerin").checked;
+  try { localStorage.setItem("sadeceDerin", Liste.derin ? "1" : "0"); } catch (e) {}
+  listeCiz();
+});
 $("yenile").onclick = () => listeYukle(true);
 $("raporGeri").onclick = () => raporKapat();
 $("raporPaylas").onclick = () => {

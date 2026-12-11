@@ -232,3 +232,4 @@ details.detay[open] > summary::after { content:"－"; }
 .kucuk { font-size:11.5px !important; opacity:.8; }
 .tost { position:fixed; left:16px; right:16px; bottom:96px; z-index:60; padding:12px 14px; border-radius:14px; background:#1f2d3a;
   border:1px solid var(--cizgi); box-shadow:0 8px 30px rgba(0,0,0,.5); font-size:14px; text-align:center; }
+.derin.az { background:rgba(138,156,170,.16) !important; color:var(--soluk) !important; border-color:rgba(138,156,170,.3) !important; }
