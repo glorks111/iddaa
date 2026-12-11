@@ -114,7 +114,7 @@ def kambi_ozet(ham):
         out.append({"tarih": tarih, "saat": time.strftime("%H:%M", t), "ev": ev["homeName"], "dep": ev["awayName"],
                     "lig": " / ".join(yol[1:3]), "ms": p,
                     "au": _adil([x if x > 1.0001 else None for x in au]) if au else None,
-                    "anahtar": f"K|{tarih}|{ev['homeName']}|{ev['awayName']}"})
+                    "anahtar": f"K|{tarih}|{ev['homeName']}|{ev['awayName']}", "id": str(ev.get("id", ""))})
     return out
 
 
@@ -185,6 +185,17 @@ def main():
         try:
             with open(kambi_yol, encoding="utf-8") as f:
                 k = kambi_ozet(json.load(f))
+            detay = {}
+            try:
+                with open(os.path.join(dizin, "kambi_detay.json"), encoding="utf-8") as f:
+                    detay = json.load(f)
+            except (OSError, ValueError):
+                pass
+            for x in k:  # maç detayındaki tüm pazarlar (kambi_detay.py)
+                pz = detay.get(x.pop("id"))
+                if pz:
+                    x["pz"] = {a: [round(v, 3) for v in b] for a, b in pz.items()}
+            print("kambi detaylı maç:", sum(1 for x in k if "pz" in x))
             if k:
                 with open(os.path.join(dizin, "avrupa.json"), "w", encoding="utf-8") as f:
                     json.dump({"zaman": int(simdi), "kaynak": "Kambi (Unibet)", "maclar": k}, f, ensure_ascii=False,
@@ -195,6 +206,8 @@ def main():
         except Exception as e:  # noqa: BLE001
             print("kambi okunamadı:", e)
         os.remove(kambi_yol)
+        if os.path.exists(os.path.join(dizin, "kambi_detay.json")):
+            os.remove(os.path.join(dizin, "kambi_detay.json"))
     if d:
         _yaz(os.path.join(dizin, "dunya", ad + ".json.gz"), d)
     print("dünya maç:", len(d))

@@ -2,7 +2,7 @@ name: Oran radarı
 
 # Her 2 saatte bir 'veri' dalını günceller (uygulama raw.githubusercontent.com'dan okur):
 #  - football-data.co.uk ücretsiz yaklaşan maç oranları (site Türkiye'den her zaman açılmayabiliyor)
-#  - Kambi oran servisi (Unibet vb.; bugün+yarın, ~60 ülke) -> avrupa.json
+#  - Kambi oran servisi (Unibet vb.; bugün+yarın, ~60 ülke) -> avrupa.json (maç detayıyla İY, ÇŞ, KG, baremler, İY/MS, handikap)
 #  - Nesine bülteni ve dünya oranlarının anlık görüntüleri (60 gün) + radar.json (her maçın açılış oranları)
 # Dal tek commit olarak yeniden yazılır (geçmiş şişmesin); dosyalar korunur.
 on:
@@ -55,6 +55,11 @@ jobs:
           curl -sSf --retry 3 --retry-delay 15 --compressed -A "Mozilla/5.0" -H "Referer: https://www.unibet.com/" \
             "https://eu-offering-api.kambicdn.com/offering/v2018/ub/listView/football/all/all/all/matches.json?lang=en_GB&market=GB&useCombined=true" \
             -o veri/kambi_ham.json || { echo "Kambi alınamadı"; rm -f veri/kambi_ham.json; }
+      - name: Avrupa maç detayları (tüm pazarlar)
+        run: |
+          if [ -f veri/kambi_ham.json ]; then
+            timeout 900 python3 kod/tools/kambi_detay.py veri/kambi_ham.json veri/kambi_detay.json 40 || echo "detay alınamadı"
+          fi
       - name: Radar
         run: python3 kod/tools/radar_derle.py veri nesine.json veri/fixtures.csv veri/new_league_fixtures.csv
       - name: veri dalına yaz

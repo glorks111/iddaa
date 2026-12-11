@@ -112,7 +112,11 @@ football-data.co.uk yaklaşan maç oranları (`fixtures.csv`, `new_league_fixtur
 oranlarının anlık görüntüleri (`nesine/`, `dunya/`) ve `radar.json` (`tools/radar_derle.py`: her maçın sunucuda ilk
 görülen oranları, dünya için ilk/son olasılıklar). Ayrıca Unibet sayfalarının yüklediği Kambi oran servisinden
 bugün+yarın ~400 maç (60+ ülke) `avrupa.json` olarak eklenir; football-data'da olmayan maçlar bununla eşleşir
-(tek büro, marj ~%11, bu yüzden ayrışma eşiği 7 puan). Uygulama bunları raw.githubusercontent.com'dan okur.
+(tek büro, marj ~%11, bu yüzden ayrışma eşiği 7 puan). `tools/kambi_detay.py` her maçın detayından MS dışındaki
+pazarları da alır (İY, 2Y, çifte şans, KG/İY KG/2Y KG, tüm gol baremleri, İY ve takım baremleri, İY/MS, handikap) ve
+Nesine pazar koduyla (`MST|SOV`) eşler; uygulama maç başına ortalama ~15 pazarı Avrupa ile karşılaştırır. Kambi
+satırlarında "değer" yalnız ihtimali %20+ sonuçlarda sayılır, handikap ayrışmaya katılmaz (ölçümde sahte sinyaller
+uzak ihtimallerde ve handikapta çıktı). Uygulama bunları raw.githubusercontent.com'dan okur.
 Şüphe puanı (`supheAnaliz`, uygulama.js): Türk–Avrupa ayrışması (Nesine olasılığı Avrupa'dan 5+ puan yüksek),
 yalnız Nesine'de düşüş (Avrupa'da değişmeden), ters İY/MS (1/2, 2/1) düşüşü, birden çok pazarda düşüş, az pazarlı
 maç, maça az kalması. Kanıt değildir; görüntüler biriktikçe sonuçlarla sınanacak.

@@ -303,6 +303,10 @@ details.detay[open] > summary::after { content:"－"; }
 .dunya-satir em { font-style:normal; font-weight:800; text-align:right; color:var(--soluk); }
 .dunya-satir.iyi { border:1px solid rgba(34,197,94,.5); } .dunya-satir.iyi em { color:var(--yesil); }
 .dunya-satir.kotu em { color:var(--kirmizi); }
+.dunya-satir.ayr { border:1px solid rgba(232,163,61,.6); } .dunya-satir.ayr span { color:#e8a33d; font-weight:700; }
+.dunya-satir span { font-size:13px; line-height:1.15; }
+.dunya-tum { margin:6px 0 4px; } .dunya-tum summary { cursor:pointer; color:var(--mavi); font-size:13px; font-weight:700; padding:6px 2px; }
+.dunya-tum[open] summary { margin-bottom:4px; }
 .filtre { gap:10px; } .filtre .metin-btn { white-space:nowrap; }
 .filtre-cipler { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; flex:1; min-width:0; }
 .filtre-cipler::-webkit-scrollbar { display:none; }

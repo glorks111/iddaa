@@ -75,7 +75,7 @@ function maclariCikar(j) {
       no: e.C, ev: e.HN, dep: e.AN, gun: e.D, gunAd: e.DAY, saat: e.T, esd: e.ESD || 0,
       lig: lig.N || "Diğer", cc: lig.CC, so: lig.SO || 99999, pazar: e.MA.length, mbs,
       ms: [o(ms, 1), o(ms, 2), o(ms, 3)], alt: o(au, 1), ust: o(au, 2), kgVar: o(kg, 1), kgYok: o(kg, 2),
-      iy12: o(iyms, 3), iy21: o(iyms, 7),
+      iy12: o(iyms, 3), iy21: o(iyms, 7), oz: nesinePazarlari(e),
     });
   }
   maclar.sort((a, b) => a.esd - b.esd || a.so - b.so);
@@ -186,7 +186,9 @@ function dunyaEsle() {
   if (!Dunya.maclar || !Bulten.veri) return;
   for (const m of Bulten.veri) {
     // önce Betfair borsası / büro ortalaması (daha keskin), yoksa Avrupa bürosu (Kambi)
-    const d = dunyaEslestir(m, Dunya.maclar) || dunyaEslestir(m, Dunya.avrupa || []);
+    // diğer pazarlar (İY, ÇŞ, KG, baremler, İY/MS, handikap) Kambi maç detayından gelir
+    const f = dunyaEslestir(m, Dunya.maclar), k = dunyaEslestir(m, Dunya.avrupa || []);
+    const d = f ? (k && k.pz ? Object.assign({}, f, { pz: k.pz }) : f) : k;
     if (d) Dunya.es[m.no] = { d, k: dunyaKarsilastir(m, d) };
   }
 }
@@ -196,9 +198,25 @@ function enIyiFark(no) {
   return e ? e.k.slice().sort((a, b) => b.deger - a.deger)[0] || null : null;
 }
 
-function enDeger(no) {
-  const x = enIyiFark(no);
-  return x && x.deger >= DUNYA_DEGER_ESIK ? x : null;
+// Kambi tek büro (marj yüksek, fiyatı yumuşak): değer eşiği %5 ve yalnız ihtimali %20+ sonuçlar. Uzak ihtimallerde
+// (İY/MS 1/2, handikap uçları) kâr payını orantılı silmek ihtimali şişirir; ölçümde sahte "değer"lerin hepsi oradaydı.
+function _handikap(x) { return /^H\(/.test(x.pazar); }
+function degerMi(x) { return x.kambi ? x.deger >= 0.05 && x.p >= 0.2 && !_handikap(x) : x.deger >= DUNYA_DEGER_ESIK; }
+
+function enIyiDeger(no) {
+  const e = Dunya.es[no];
+  return e ? e.k.filter(degerMi).sort((a, b) => b.deger - a.deger)[0] || null : null;
+}
+
+function enDeger(no) { return enIyiDeger(no); }
+
+// Türk–Avrupa ayrışması: Nesine'nin kendi adil olasılığı Avrupa'dan belirgin yüksek (o sonuca para giriyor olabilir)
+function ayrismaEsik(x) { return x.kambi ? 0.07 : 0.05; }
+function ayrismalar(no) {
+  const e = Dunya.es[no];
+  if (!e) return [];
+  return e.k.filter((x) => x.pn != null && x.pn - x.p >= ayrismaEsik(x) && !(x.kambi && _handikap(x)))
+    .map((x) => Object.assign({ f: x.pn - x.p }, x)).sort((a, b) => b.f - a.f);
 }
 
 function degerRozet(no) {
@@ -213,16 +231,25 @@ function dunyaBolum(no) {
       <div class="ek" style="margin-top:0">Bu maç Avrupa oran kaynaklarında bulunamadı (Avrupa bürosu verisi yalnız bugün ve yarının maçlarını kapsar).</div></div>` : "";
   }
   const kay = e.d.ms.kaynak === "BFE" ? "Betfair borsası" : e.d.ms.kaynak === "PS" ? "Pinnacle" : e.d.ms.kaynak === "Kambi" ? "Avrupa bürosu (Unibet/Kambi)" : "dünya bürolarının ortalaması";
-  const satir = (x) => `<div class="dunya-satir ${x.deger >= DUNYA_DEGER_ESIK ? "iyi" : x.deger <= -0.1 ? "kotu" : ""}">
+  const satir = (x) => `<div class="dunya-satir ${degerMi(x) ? "iyi" : ayr.some((y) => y.ad === x.ad) ? "ayr" : x.deger <= -0.1 ? "kotu" : ""}">
     <span>${esc(x.ad)}</span><b>${oran(x.nesine)}</b><i>${oran(x.adil)}</i><small>${yuzde(x.p)}</small>
     <em>${x.deger >= 0 ? "+" : "−"}%${Math.abs(Math.round(x.deger * 100))}</em></div>`;
-  const iyi = e.k.filter((x) => x.deger >= DUNYA_DEGER_ESIK);
+  const ana = e.k.filter((x) => x.pazar === "MS" || x.pazar === "2.5");
+  const diger = e.k.filter((x) => !ana.includes(x));
+  const iyi = e.k.filter(degerMi);
+  const ayr = ayrismalar(no);
+  const one = diger.filter((x) => degerMi(x) || ayr.some((y) => y.ad === x.ad));
+  const pazarSay = new Set(diger.map((x) => x.pazar)).size;
+  const kambiVar = e.k.some((x) => x.kambi);
   return `<div class="tahmin dunya"><div class="tahmin-ust"><span class="tahmin-ad">🌍 Dünya piyasası</span><span class="yuzde">${esc(kay)}</span></div>
     <div class="dunya-satir bas"><span>Sonuç</span><b>Nesine</b><i>Dünya adil</i><small>ihtimal</small><em>fark</em></div>
-    ${e.k.map(satir).join("")}
-    ${iyi.length ? `<div class="ipucu">💎 <b>${iyi.map((x) => esc(x.ad)).join(", ")}</b>: Nesine dünya piyasasının adil oranından daha yüksek veriyor. Gerçek fırsat budur; ama oranlar ${zamanYazi(Dunya.zaman)} tarihli dosyadan, o zamandan beri değişmiş olabilir.</div>`
+    ${ana.map(satir).join("")}
+    ${one.length ? `<div class="ek" style="margin:6px 0 2px">Öne çıkan diğer pazarlar:</div>${one.map(satir).join("")}` : ""}
+    ${diger.length ? `<details class="dunya-tum"><summary>Tüm pazarlar (${pazarSay} pazar, ${diger.length} sonuç)</summary>${diger.map(satir).join("")}</details>` : ""}
+    ${iyi.length ? `<div class="ipucu">💎 <b>${iyi.map((x) => esc(x.ad)).join(", ")}</b>: Nesine dünya piyasasının adil oranından daha yüksek veriyor. Gerçek fırsat budur; ama oranlar ${zamanYazi(Dunya.zaman)} tarihli, o zamandan beri değişmiş olabilir.</div>`
       : '<div class="ek">Nesine bu maçta dünya piyasasından cömert değil (kâr payı yüzünden normal durum bu).</div>'}
-    <div class="ek soluk">Eşleşen maç: ${esc(e.d.ev)} - ${esc(e.d.dep)} (${esc(e.d.tarih)}). ${e.d.ms.kaynak === "Kambi" ? "Kaynak: Kambi oran servisi (Unibet vb.), sunucu 2 saatte bir alır." : "Kaynak: football-data.co.uk ücretsiz dosyası; haftada ~2 kez güncellenir, canlı değildir."}</div></div>`;
+    ${ayr.length ? `<div class="ek"><b style="color:#e8a33d">Turuncu</b> satır: Nesine o sonuca Avrupa'dan belirgin yüksek ihtimal veriyor (Türkiye'de o sonuca para giriyor olabilir).</div>` : ""}
+    <div class="ek soluk">Eşleşen maç: ${esc(e.d.ev)} - ${esc(e.d.dep)} (${esc(e.d.tarih)}). ${e.d.ms.kaynak === "Kambi" ? "Kaynak: Kambi oran servisi (Unibet vb.), sunucu 2 saatte bir alır." : "MS/2.5 kaynağı: football-data.co.uk ücretsiz dosyası (canlı değildir)." + (kambiVar ? " Diğer pazarlar: Kambi (Unibet), 2 saatte bir." : "")}</div></div>`;
 }
 
 // ================================================================ şüphe radarı
@@ -263,16 +290,17 @@ function supheAnaliz(no) {
   const ekle = (puan, baslik, metin) => sin.push({ puan: Math.round(puan), baslik, metin });
   const adlar = ["1", "X", "2"];
   const e = Dunya.es[m.no];
-  const pn = _adil3(m.ms);
-  // 1) Türk–Avrupa ayrışması: Nesine bir sonuca Avrupa'dan belirgin yüksek ihtimal veriyor (oranı daha düşük)
-  if (e && pn) {
-    // Kambi tek büro (Unibet, marj ~%11): yanlış alarm olmasın diye eşik daha yüksek
-    const esik = e.d.ms.kaynak === "Kambi" ? 0.07 : 0.05;
-    pn.forEach((p, i) => {
-      const f = p - e.d.ms.p[i];
-      if (f >= esik) ekle(Math.min(40, (f - esik + 0.05) * 400), `Türk–Avrupa ayrışması: ${adlar[i]}`,
-        `Nesine ${adlar[i]} sonucuna %${Math.round(p * 100)} ihtimal veriyor, Avrupa %${Math.round(e.d.ms.p[i] * 100)}. Türkiye'de bu sonuca para giriyor olabilir.`);
-    });
+  // 1) Türk–Avrupa ayrışması: Nesine bir sonuca Avrupa'dan belirgin yüksek ihtimal veriyor (oranı daha düşük).
+  // Tüm pazarlara bakılır (MS, İY, ÇŞ, KG, baremler, İY/MS, handikap); en büyüğü puanlanır, çok pazarda varsa ek puan.
+  // Kambi tek büro (Unibet, marj ~%11): yanlış alarm olmasın diye eşiği 7 puan (borsa/ortalama: 5).
+  const ayr = ayrismalar(m.no);
+  if (ayr.length) {
+    const x = ayr[0], esik = ayrismaEsik(x);
+    ekle(Math.min(40, (x.f - esik + 0.05) * 400), `Türk–Avrupa ayrışması: ${x.ad}`,
+      `Nesine ${x.ad} sonucuna %${Math.round(x.pn * 100)} ihtimal veriyor, Avrupa %${Math.round(x.p * 100)}. Türkiye'de bu sonuca para giriyor olabilir.`);
+    const pazarlar = [...new Set(ayr.map((y) => y.pazar))];
+    if (pazarlar.length >= 3) ekle(10, `${pazarlar.length} pazarda ayrışma`,
+      `Nesine ${ayr.slice(0, 4).map((y) => y.ad).join(", ")} sonuçlarında da Avrupa'dan yüksek ihtimal veriyor.`);
   }
   // 2) Tek piyasada düşüş: Nesine'de düştü, Avrupa'da kıpırdamadı
   const h = hareket(m.no);

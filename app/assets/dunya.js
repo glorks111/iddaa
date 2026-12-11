@@ -150,20 +150,77 @@ function dunyaEslestir(mac, dunya) {
   return en;
 }
 
-// Nesine oranları ile dünya karşılaştırması: [{ad, nesine, adil, p, deger}] ; deger = nesine*p - 1
-function dunyaKarsilastir(mac, d) {
-  const out = [];
-  const ekle = (ad, nes, p) => { if (nes && p) out.push({ ad, nesine: nes, p, adil: 1 / p, deger: nes * p - 1 }); };
-  ["1", "X", "2"].forEach((k, i) => ekle(k, mac.ms[i], d.ms.p && d.ms.p[i]));
-  if (d.au && d.au.p) { ekle("2.5 Üst", mac.ust, d.au.p[0]); ekle("2.5 Alt", mac.alt, d.au.p[1]); }
+// ---------------------------------------------------------------- tüm pazarlar (Kambi maç detayı)
+// Nesine pazar kodu (MST) -> ad, sonuç adları (Nesine N sırası), olasılık toplamı. Sunucu (tools/kambi_detay.py)
+// Kambi pazarlarını aynı anahtarla ("MST|SOV") ve aynı sırayla adil olasılığa çevirir.
+const PAZAR_TANIM = {
+  1: { ad: "MS", s: ["1", "X", "2"] }, 88: { ad: "İY", s: ["1", "X", "2"] }, 36: { ad: "2Y", s: ["1", "X", "2"] },
+  92: { ad: "ÇŞ", s: ["1-X", "1-2", "X-2"], t: 2 }, 77: { ad: "İY ÇŞ", s: ["1-X", "1-2", "X-2"], t: 2 },
+  89: { ad: "KG", s: ["Var", "Yok"] }, 720: { ad: "İY KG", s: ["Var", "Yok"] }, 821: { ad: "2Y KG", s: ["Var", "Yok"] },
+  101: { ad: "{0}", s: ["Alt", "Üst"] }, 60: { ad: "İY {0}", s: ["Alt", "Üst"] },
+  603: { ad: "Ev {0}", s: ["Alt", "Üst"] }, 604: { ad: "Dep {0}", s: ["Alt", "Üst"] },
+  722: { ad: "Ev İY {0}", s: ["Alt", "Üst"] }, 723: { ad: "Dep İY {0}", s: ["Alt", "Üst"] },
+  90: { ad: "İY/MS", s: ["1/1", "1/X", "1/2", "X/1", "X/X", "X/2", "2/1", "2/X", "2/2"] },
+  100: { ad: "H({0})", s: ["1", "X", "2"] },
+};
+const PAZAR_SIRA = [1, 88, 36, 92, 77, 89, 720, 821, 101, 60, 603, 604, 722, 723, 90, 100];
+
+// Nesine olayı (bülten EA öğesi) -> {"MST|SOV": [oran...]} (yalnız tanımlı pazarlar; kapalı oran null)
+function nesinePazarlari(e) {
+  const out = {};
+  for (const m of e.MA || []) {
+    const t = PAZAR_TANIM[m.MST];
+    if (!t) continue;
+    const k = `${m.MST}|${m.SOV ? String(m.SOV) : "0"}`;
+    if (out[k]) continue;
+    const o = t.s.map((_, i) => { const x = (m.OCA || []).find((y) => y.N === i + 1); return x && x.O > 1.0001 ? x.O : null; });
+    if (o.some((x) => x)) out[k] = o;
+  }
   return out;
 }
 
-if (typeof module !== "undefined") module.exports = { csvOku, dunyaMaclari, takimBenzer, dunyaEslestir, dunyaKarsilastir };
+function pazarAdi(k) {
+  const [mst, sov] = k.split("|");
+  const t = PAZAR_TANIM[mst];
+  if (!t) return k;
+  const s = +sov;
+  return t.ad.replace("{0}", +mst === 100 ? (s > 0 ? "+" : "") + s : sov);
+}
+
+// Nesine oranları ile dünya karşılaştırması: [{ad, pazar, nesine, adil, p, pn, deger, kambi}]
+// deger = nesine*p - 1 (Nesine oranı dünyanın adil oranından ne kadar yüksek); pn = Nesine'nin kendi adil olasılığı
+function dunyaKarsilastir(mac, d) {
+  const out = [];
+  const ekle = (ad, pazar, nes, p, pn, kambi) => {
+    if (nes && p) out.push({ ad, pazar, nesine: nes, p, pn, adil: 1 / p, deger: nes * p - 1, kambi });
+  };
+  const msKambi = d.ms && d.ms.kaynak === "Kambi";
+  const pnMs = _adilP(mac.ms);
+  ["1", "X", "2"].forEach((k, i) => ekle(k, "MS", mac.ms[i], d.ms.p && d.ms.p[i], pnMs && pnMs[i], msKambi));
+  if (d.au && d.au.p) {
+    const pnAu = _adilP([mac.ust, mac.alt]);
+    ekle("2.5 Üst", "2.5", mac.ust, d.au.p[0], pnAu && pnAu[0], d.au.kaynak === "Kambi");
+    ekle("2.5 Alt", "2.5", mac.alt, d.au.p[1], pnAu && pnAu[1], d.au.kaynak === "Kambi");
+  }
+  if (d.pz && mac.oz) {
+    const anahtar = Object.keys(d.pz).filter((k) => mac.oz[k] && k !== "1|0" && !(k === "101|2.5" && d.au && d.au.p))
+      .sort((a, b) => PAZAR_SIRA.indexOf(+a.split("|")[0]) - PAZAR_SIRA.indexOf(+b.split("|")[0]) || parseFloat(a.split("|")[1]) - parseFloat(b.split("|")[1]));
+    for (const k of anahtar) {
+      const t = PAZAR_TANIM[k.split("|")[0]], o = mac.oz[k], p = d.pz[k];
+      if (!t || o.length !== p.length) continue;
+      const pn = o.every((x) => x) ? _adilP(o).map((x) => x * (t.t || 1)) : null;
+      const pad = pazarAdi(k);
+      t.s.forEach((s, i) => ekle(`${pad} ${s}`, pad, o[i], p[i], pn && pn[i], true));
+    }
+  }
+  return out;
+}
+
+if (typeof module !== "undefined") module.exports = { csvOku, dunyaMaclari, takimBenzer, dunyaEslestir, dunyaKarsilastir, nesinePazarlari, pazarAdi };
 
 // Kambi (Unibet vb.) sade listesi (sunucudaki avrupa.json) -> dunyaMaclari biçimi
 function avrupaMaclari(j) {
   return ((j && j.maclar) || []).map((x) => ({ tarih: x.tarih, ev: x.ev, dep: x.dep, lig: x.lig, anahtar: x.anahtar,
-    ms: { p: x.ms, kaynak: "Kambi" }, au: x.au ? { p: x.au, kaynak: "Kambi" } : null }));
+    ms: { p: x.ms, kaynak: "Kambi" }, au: x.au ? { p: x.au, kaynak: "Kambi" } : null, pz: x.pz || null }));
 }
 if (typeof module !== "undefined") module.exports.avrupaMaclari = avrupaMaclari;
