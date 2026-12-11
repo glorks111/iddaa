@@ -275,3 +275,13 @@ details.detay[open] > summary::after { content:"－"; }
 .k-hucre span { font-size:11.5px; color:var(--soluk); }
 .k-hucre.ayni { border-color:rgba(34,197,94,.5); }
 .k-hucre.farkli { border-color:rgba(244,63,94,.55); }
+.fark-bas { margin:10px 0 6px; font-size:12.5px; font-weight:800; color:var(--soluk); text-transform:uppercase; letter-spacing:.03em; }
+.fark-satir { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 10px; border-radius:12px; background:var(--kart2); margin-bottom:6px; border-left:4px solid var(--yesil); }
+.fark-satir.eksik { border-left-color:var(--kirmizi); }
+.fark-satir small { display:block; font-size:11px; color:var(--soluk); }
+.fark-satir b { font-size:17px; margin-right:6px; }
+.fark-sag { text-align:right; font-size:13px; }
+.fark-satir.artik .fark-sag b { color:var(--yesil); }
+.fark-satir.eksik .fark-sag b { color:var(--kirmizi); }
+.fark-sag span { display:block; font-size:11.5px; color:var(--soluk); }
+.fark-satir > div:first-child { flex-shrink:0; white-space:nowrap; }

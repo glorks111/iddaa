@@ -26,12 +26,20 @@ LIGLER = {
     "N1": "Hollanda Eredivisie", "B1": "Belçika Pro Lig", "P1": "Portekiz Liga", "T1": "Türkiye Süper Lig",
     "G1": "Yunanistan Süper Lig",
 }
-SEZONLAR = [f"{y % 100:02d}{(y + 1) % 100:02d}" for y in range(2012, 2027)]
+SEZONLAR = [f"{y % 100:02d}{(y + 1) % 100:02d}" for y in range(2000, 2027)]
+# Ek ligler (football-data.co.uk/new): yalnız 1-X-2 kapanış oranı ve maç sonu skoru var (İY skoru, Alt/Üst oranı yok)
+EK_LIGLER = {
+    "ARG": "Arjantin", "AUT": "Avusturya", "BRA": "Brezilya", "CHN": "Çin", "DNK": "Danimarka", "FIN": "Finlandiya",
+    "IRL": "İrlanda", "JPN": "Japonya", "MEX": "Meksika", "NOR": "Norveç", "POL": "Polonya", "ROU": "Romanya",
+    "RUS": "Rusya", "SWE": "İsveç", "SWZ": "İsviçre", "USA": "ABD",
+}
 ONBELLEK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".onbellek", "fd")
 CIKTI = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "gecmis.json.gz")
 
 MS_SUTUN = [("PSCH", "PSCD", "PSCA"), ("PSH", "PSD", "PSA"), ("AvgCH", "AvgCD", "AvgCA"), ("AvgH", "AvgD", "AvgA"),
-            ("BbAvH", "BbAvD", "BbAvA"), ("B365H", "B365D", "B365A")]
+            ("BbAvH", "BbAvD", "BbAvA"), ("B365H", "B365D", "B365A"), ("WHH", "WHD", "WHA"), ("IWH", "IWD", "IWA"),
+            ("LBH", "LBD", "LBA"), ("GBH", "GBD", "GBA"), ("SBH", "SBD", "SBA")]
+EK_MS_SUTUN = [("PSCH", "PSCD", "PSCA"), ("AvgCH", "AvgCD", "AvgCA"), ("B365CH", "B365CD", "B365CA"), ("MaxCH", "MaxCD", "MaxCA")]
 AU_SUTUN = [("PC>2.5", "PC<2.5"), ("P>2.5", "P<2.5"), ("AvgC>2.5", "AvgC<2.5"), ("Avg>2.5", "Avg<2.5"),
             ("BbAv>2.5", "BbAv<2.5"), ("B365>2.5", "B365<2.5")]
 
@@ -39,10 +47,11 @@ AU_SUTUN = [("PC>2.5", "PC<2.5"), ("P>2.5", "P<2.5"), ("AvgC>2.5", "AvgC<2.5"), 
 def indir(sezon, lig):
     os.makedirs(ONBELLEK, exist_ok=True)
     yol = os.path.join(ONBELLEK, f"{sezon}_{lig}.csv")
-    guncel = sezon == SEZONLAR[-1] or sezon == SEZONLAR[-2]
+    guncel = sezon in ("ek", SEZONLAR[-1], SEZONLAR[-2])
     if os.path.exists(yol) and (not guncel or time.time() - os.path.getmtime(yol) < 86400):
         return open(yol, "rb").read()
-    url = f"https://www.football-data.co.uk/mmz4281/{sezon}/{lig}.csv"
+    url = (f"https://www.football-data.co.uk/new/{lig}.csv" if sezon == "ek"
+           else f"https://www.football-data.co.uk/mmz4281/{sezon}/{lig}.csv")
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=60) as r:
             veri = r.read()
@@ -75,48 +84,92 @@ def tarih(s):
     return y * 10000 + int(a) * 100 + int(g)
 
 
+def _ekle(sut, tindeks, takimlar, t, lig, ev, dep, ms, au, fh, fa, ek):
+    p = marj_ayikla(list(ms))
+    for ad in (ev, dep):
+        if ad not in tindeks:
+            tindeks[ad] = len(takimlar)
+            takimlar.append(ad)
+    sut["t"].append(t)
+    sut["l"].append(lig)
+    sut["e"].append(tindeks[ev])
+    sut["d"].append(tindeks[dep])
+    for k, v in zip(("p1", "p0", "p2"), p):
+        sut[k].append(int(round(float(v) * 10000)))
+    sut["pu"].append(int(round(float(marj_ayikla(list(au))[0]) * 10000)) if au else -1)
+    sut["fh"].append(fh)
+    sut["fa"].append(fa)
+    for k in ("hh", "ha", "ce", "cd", "ye", "yd", "re", "rd"):
+        sut[k].append(ek.get(k, -1))
+
+
+def _pu_tahmin(sut):
+    """Alt/Üst oranı olmayan maçlarda 2.5 Üst olasılığını 1-X-2 olasılıklarından tahmin eder (yalnız benzer maç
+    aramasındaki uzaklık için; sonuç istatistikleri gerçek skorlardan). Gerçek olanlar 'ou'=1 ile işaretlenir."""
+    import numpy as np
+    p1, p0, p2, pu = (np.array(sut[k], float) / 10000 for k in ("p1", "p0", "p2", "pu"))
+    var = np.array(sut["pu"]) >= 0
+    X = np.stack([np.ones_like(p1), p1, p2, p0, p1 * p2, p1 ** 2, p2 ** 2, np.abs(p1 - p2)], 1)
+    y = np.log(pu[var] / (1 - pu[var]))
+    w, *_ = np.linalg.lstsq(X[var], y, rcond=None)
+    tah = 1 / (1 + np.exp(-(X @ w)))
+    hata = float(np.sqrt(np.mean((tah[var] - pu[var]) ** 2)))
+    sut["ou"] = [1 if v else 0 for v in var]
+    sut["pu"] = [int(v) if ok else int(round(float(t) * 10000)) for v, ok, t in zip(sut["pu"], var, tah)]
+    print(f"2.5 Üst tahmini: {int((~var).sum())} maç, gerçeklerle hata (RMS) {hata:.3f}")
+
+
 def main():
-    ligler = list(LIGLER)
+    ligler = list(LIGLER) + list(EK_LIGLER)
+    lig_adlari = [LIGLER[k] for k in LIGLER] + [f"{v} 1. Lig" for v in EK_LIGLER.values()]
     takimlar, tindeks = [], {}
     sut = {k: [] for k in ("t", "l", "e", "d", "p1", "p0", "p2", "pu", "fh", "fa", "hh", "ha", "ce", "cd", "ye", "yd", "re", "rd")}
     for sezon in SEZONLAR:
-        for lig in ligler:
+        for lig in LIGLER:
             ham = indir(sezon, lig)
             if not ham:
                 continue
             metin = ham.decode("utf-8-sig", errors="replace")
             n = 0
             for r in csv.DictReader(io.StringIO(metin)):
-                if not r.get("HomeTeam") or r.get("FTHG") in (None, "") or r.get("HTHG") in (None, ""):
+                if not r.get("HomeTeam") or r.get("FTHG") in (None, ""):
                     continue
                 ms = next((tuple(sayi(r.get(c)) for c in cs) for cs in MS_SUTUN if all(sayi(r.get(c)) for c in cs)), None)
                 au = next((tuple(sayi(r.get(c)) for c in cs) for cs in AU_SUTUN if all(sayi(r.get(c)) for c in cs)), None)
-                if not ms or not au:
+                if not ms:
                     continue
                 try:
                     t = tarih(r["Date"])
                 except (KeyError, ValueError):
                     continue
-                p = marj_ayikla(list(ms))
-                pu = marj_ayikla(list(au))[0]
-                for ad in (r["HomeTeam"].strip(), r["AwayTeam"].strip()):
-                    if ad not in tindeks:
-                        tindeks[ad] = len(takimlar)
-                        takimlar.append(ad)
-                sut["t"].append(t)
-                sut["l"].append(ligler.index(lig))
-                sut["e"].append(tindeks[r["HomeTeam"].strip()])
-                sut["d"].append(tindeks[r["AwayTeam"].strip()])
-                for k, v in zip(("p1", "p0", "p2"), p):
-                    sut[k].append(int(round(float(v) * 10000)))
-                sut["pu"].append(int(round(float(pu) * 10000)))
-                for k, c in (("fh", "FTHG"), ("fa", "FTAG"), ("hh", "HTHG"), ("ha", "HTAG"), ("ce", "HC"), ("cd", "AC"),
-                             ("ye", "HY"), ("yd", "AY"), ("re", "HR"), ("rd", "AR")):
-                    sut[k].append(tam(r.get(c)))
+                ek = {k: tam(r.get(c)) for k, c in (("hh", "HTHG"), ("ha", "HTAG"), ("ce", "HC"), ("cd", "AC"),
+                                                    ("ye", "HY"), ("yd", "AY"), ("re", "HR"), ("rd", "AR"))}
+                _ekle(sut, tindeks, takimlar, t, ligler.index(lig), r["HomeTeam"].strip(), r["AwayTeam"].strip(),
+                      ms, au, tam(r["FTHG"]), tam(r["FTAG"]), ek)
                 n += 1
             print(sezon, lig, n)
+    for lig in EK_LIGLER:
+        ham = indir("ek", lig)
+        if not ham:
+            continue
+        n = 0
+        for r in csv.DictReader(io.StringIO(ham.decode("utf-8-sig", errors="replace"))):
+            if not r.get("Home") or r.get("HG") in (None, ""):
+                continue
+            ms = next((tuple(sayi(r.get(c)) for c in cs) for cs in EK_MS_SUTUN if all(sayi(r.get(c)) for c in cs)), None)
+            if not ms:
+                continue
+            try:
+                t = tarih(r["Date"])
+            except (KeyError, ValueError):
+                continue
+            _ekle(sut, tindeks, takimlar, t, ligler.index(lig), r["Home"].strip(), r["Away"].strip(), ms, None,
+                  tam(r["HG"]), tam(r["AG"]), {})
+            n += 1
+        print("ek", lig, n)
+    _pu_tahmin(sut)
     os.makedirs(os.path.dirname(CIKTI), exist_ok=True)
-    veri = {"kaynak": "football-data.co.uk", "ligler": [LIGLER[k] for k in ligler], "takimlar": takimlar, "sutun": sut,
+    veri = {"kaynak": "football-data.co.uk", "ligler": lig_adlari, "takimlar": takimlar, "sutun": sut,
             "olusturma": time.strftime("%Y-%m-%d")}
     with gzip.open(CIKTI, "wt", encoding="utf-8", compresslevel=9) as f:
         json.dump(veri, f, ensure_ascii=False, separators=(",", ":"))

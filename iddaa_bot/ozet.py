@@ -347,7 +347,7 @@ def _gecmis_bagla(sonuc, g, S, bul, d):
             sonuc["banko"] = en
 
     sonuc["gecmis"] = {
-        "n": n, "toplam": g["toplam_mac"], "yaricap": round(g["yaricap"], 2), "olusturma": g["olusturma"],
+        "n": n, "toplam": g["toplam_mac"], "lig_sayisi": g.get("lig_sayisi"), "ilk_yil": g.get("ilk_yil"), "yaricap": round(g["yaricap"], 2), "olusturma": g["olusturma"],
         "ms": {k: round(v["p"], 4) for k, v in g["ms"].items()},
         "ms_beklenen": {k: round(g["imp"][k], 4) for k in ("1", "0", "2")},
         "au": {k: round(v["p"], 4) for k, v in g["au"].items()},
@@ -495,6 +495,12 @@ def _kaynaklar(sonuc, bul, pv, p_ms, p_u25, p_kg, g, tk):
     if fg:
         sonuc.setdefault("beklenen", {})["form_gol"] = [round(fg[0], 2), round(fg[1], 2)]
 
+    # bu maçın farkı: ortak olasılıklar, bütün geçmiş maçların ortalamasıyla karşılaştırılır
+    try:
+        sonuc["fark"] = _fark(sonuc, bul, ort, pk_ort, iy_ort if iy_mod else {}, ort_s, g)
+    except Exception:  # noqa: BLE001
+        pass
+
     # uyum sayısı: ortak sonucu kaç kaynak destekliyor
     for r in satir:
         o = r["ortak"]["ad"] if r.get("ortak") else None
@@ -514,3 +520,55 @@ def _kaynaklar(sonuc, bul, pv, p_ms, p_u25, p_kg, g, tk):
             sk["p_gecmis"] = round(gec_s.get(sec, 0.0), 4)
         top3 = sorted(ort_s, key=lambda k: -ort_s[k])[:3]
         sk["ortak_en"] = [{"skor": f"{k[0]}-{k[1]}", "p": round(float(ort_s[k]), 4)} for k in top3]
+
+
+def _fark(sonuc, bul, p_ms, p_kg, p_iyms, p_skor, g):
+    """Bu maçta ortalama bir maça göre belirgin şekilde DAHA OLASI ve DAHA AZ OLASI sonuçlar.
+    'En olası sonuç' değildir: maçın kendine özgü yanını gösterir."""
+    tb = (g or {}).get("taban") or G.taban()
+    aday = []
+
+    def ekle(tur, ad, p, b, st=None, sad=None, sov=None):
+        if p is None or b is None or b <= 0:
+            return
+        x = {"tur": tur, "ad": ad, "p": round(float(p), 4), "taban": round(float(b), 4), "kat": round(float(p / b), 2)}
+        s_ = bul(st, sad or ad, sov) if st else None
+        if s_ is not None:
+            x["oran"] = round(s_.oran, 2)
+        aday.append(x)
+    for k, ad in (("1", "1"), ("0", "X"), ("2", "2")):
+        ekle("Maç sonucu", ad, p_ms.get(k), tb["ms"][k], 1, k)
+    for k, p in p_iyms.items():
+        ad = k.replace("0", "X")
+        ekle("İY/MS", ad, p, tb["iyms"].get(k), 90, k)
+    gau = (g or {}).get("au") or {}
+    for c in (sonuc.get("au") or {}).get("cizgiler", []):
+        if c["cizgi"] < 1.5:
+            continue
+        key = str(c["cizgi"])
+        pu = (c["ust"] + gau[key]["p"]) / 2 if key in gau else c["ust"]
+        ekle("Gol", f"{key} Üst", pu, tb["au"][key], 101, f"{key} Üst", c["cizgi"])
+        ekle("Gol", f"{key} Alt", 1 - pu, 1 - tb["au"][key], 101, f"{key} Alt", c["cizgi"])
+    ekle("Karşılıklı gol", "KG Var", p_kg, tb["kg"], 89, "KG Var")
+    ekle("Karşılıklı gol", "KG Yok", 1 - p_kg, 1 - tb["kg"], 89, "KG Yok")
+    for (h, a), p in p_skor.items():
+        key = f"{h}-{a}"
+        if key in tb["skor"]:
+            ekle("Skor", key, p, tb["skor"][key], 86, f"{h}:{a}")
+
+    def sec(liste, n, tur_basina=2):
+        out, say = [], {}
+        for x in liste:
+            if say.get(x["tur"], 0) >= tur_basina:
+                continue
+            say[x["tur"]] = say.get(x["tur"], 0) + 1
+            out.append(x)
+            if len(out) >= n:
+                break
+        return out
+    # daha olası: en az %25 fazla ve kayda değer olasılık; sıralama: kat farkı x olasılığın kökü
+    artik = sorted([x for x in aday if x["kat"] >= 1.25 and x["p"] >= 0.06],
+                   key=lambda x: -(x["kat"] - 1) * x["p"] ** 0.5)
+    eksik = sorted([x for x in aday if x["kat"] <= 0.75 and x["taban"] >= 0.07],
+                   key=lambda x: x["kat"] * (1 / x["taban"]) ** 0.25)
+    return {"artik": sec(artik, 5), "eksik": sec(eksik, 3, 1)}

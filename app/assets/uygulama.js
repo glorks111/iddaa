@@ -448,6 +448,7 @@ function ozetHtml(r) {
     h.push(`<div class="banko yok"><div class="tahmin-ad">🛡️ En sağlam seçim</div><div class="ek">Bu maçta model ve geçmişin birlikte %60'ın üstünde verdiği 1.20+ oranlı seçim yok: sıkı maç, kupona koymadan önce iki kez düşün.</div></div>`);
   }
   if (o.kaynaklar && o.kaynaklar.length) h.push(kaynakBolum(o.kaynaklar));
+  if (o.fark && (o.fark.artik.length || o.fark.eksik.length)) h.push(farkBolum(o.fark));
   if (o.ms) {
     const p = o.ms.olasilik, sec = o.ms.secim.ad;
     const parca = (k, c) => `<div class="${c} ${k === sec ? "vurgu" : ""}" style="flex:${Math.max(p[k], 0.08)}">${k === "0" ? "X" : k} ${yuzde(p[k])}</div>`;
@@ -492,6 +493,16 @@ function ozetHtml(r) {
   if (o.takim) h.push(takimBolum(o.takim));
   if (o.gecmis) h.push(gecmisBolum(o));
   return h.join("");
+}
+
+function farkBolum(f) {
+  const kat = (x) => x.kat >= 1 ? `normalden <b>%${Math.round((x.kat - 1) * 100)}</b> daha olası` : `normalden <b>%${Math.round((1 - x.kat) * 100)}</b> daha az olası`;
+  const satir = (x, c) => `<div class="fark-satir ${c}"><div><small>${esc(x.tur)}</small><b>${esc(x.ad)}</b>${x.oran ? `<span class="oran-rozet">${oran(x.oran)}</span>` : ""}</div>
+    <div class="fark-sag">${kat(x)}<span>bu maçta ${yuzde(x.p)} · ortalama maçta ${yuzde(x.taban)}</span></div></div>`;
+  return `<div class="tahmin fark"><div class="tahmin-ust"><span class="tahmin-ad">🔎 Bu maçın farkı</span></div>
+    <div class="ek" style="margin-top:0">Bu maçı ortalama bir maçtan ayıran sonuçlar. <b>En olası sonuç değil</b>, bu maçta öne çıkan sonuç: ihtimali yine de düşük olabilir, yüzdeye bak.</div>
+    ${f.artik.length ? `<div class="fark-bas">⬆️ Bu maçta daha olası</div>${f.artik.map((x) => satir(x, "artik")).join("")}` : ""}
+    ${f.eksik.length ? `<div class="fark-bas">⬇️ Bu maçta daha az olası</div>${f.eksik.map((x) => satir(x, "eksik")).join("")}` : ""}</div>`;
 }
 
 function kaynakBolum(rs) {
@@ -590,7 +601,7 @@ function gecmisBolum(o) {
   const satir = (ad, model, gercek, beklenen) => `<div class="cubuk-satir g"><span>${ad}</span><div class="cubuk"><div style="width:${Math.round((model == null ? gercek : model) * 100)}%"></div><i style="left:${Math.round(gercek * 100)}%"></i></div><span>${yuzde(gercek)}</span></div>`;
   const h = [];
   h.push(`<div class="bolum-bas">📚 Bu oranlarla oynanan ${g.n} maç</div>`);
-  h.push(`<div class="tahmin"><div class="ek" style="margin-top:0">22 Avrupa liginde 2012'den beri oynanan ${g.toplam.toLocaleString("tr")} maç içinden kapanış oranları bu maça en çok benzeyen ${g.n} maçın <b>gerçek sonuçları</b>. Çubuk = bu maç için model, beyaz çizgi ve sağdaki yüzde = geçmişte gerçekleşen.</div>
+  h.push(`<div class="tahmin"><div class="ek" style="margin-top:0">${g.lig_sayisi || 22} ligde ${g.ilk_yil || 2012}'den beri oynanan ${g.toplam.toLocaleString("tr")} maç içinden kapanış oranları bu maça en çok benzeyen ${g.n} maçın <b>gerçek sonuçları</b>. Çubuk = bu maç için model, beyaz çizgi ve sağdaki yüzde = geçmişte gerçekleşen.</div>
     <div class="cubuklar">
       ${o.ms ? satir("MS 1", o.ms.olasilik["1"], g.ms["1"]) + satir("MS X", o.ms.olasilik["0"], g.ms["0"]) + satir("MS 2", o.ms.olasilik["2"], g.ms["2"]) : ""}
       ${o.au ? o.au.cizgiler.filter((c) => c.cizgi >= 1.5 && c.cizgi <= 3.5).map((c) => satir(c.cizgi + " Üst", c.ust, g.au[String(c.cizgi)])).join("") : ""}

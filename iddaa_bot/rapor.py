@@ -243,7 +243,7 @@ def _gecmis_bolumu(a, w):
     w("## 8. Geçmişte bu oranlarla oynanan maçlar")
     toplam = f"{g['toplam']:,}".replace(",", ".")
     w(f"Kâr payı ayıklanmış 1-X-2 ve 2.5 Üst olasılıkları bu maça en yakın **{g['n']}** maç "
-      f"(22 Avrupa ligi, 2012'den bugüne {toplam} maç; kaynak football-data.co.uk, kapanış oranları). "
+      f"(22 Avrupa ligi 2000'den, 16 ek lig 2012'den, toplam {toplam} maç; kaynak football-data.co.uk, kapanış oranları). "
       + "`Oranların öngördüğü` = o maçların kendi oranlarının ortalama olasılığı; `Gerçekleşen` = sahada olan.")
     w("")
     w("| Olay | Bu maç (model) | Benzer maçlarda gerçekleşen | Oranların öngördüğü |")

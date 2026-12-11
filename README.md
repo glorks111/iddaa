@@ -65,8 +65,14 @@ Rapor ekrana basılır ve `raporlar/<maç no>.md` dosyasına yazılır. Maç ba�
 bültenden düşer; kayıtlı bültenle yeniden çalıştırmak için `--nesine kayitlar/..json --iddaa kayitlar/..json`.
 
 ## Geçmiş maçlarla karşılaştırma
-`data/gecmis.json.gz`: football-data.co.uk'tan 22 Avrupa ligi (Türkiye Süper Lig dahil), 2012'den bugüne ~110 bin
-maçın kapanış oranları ve İY/MS skorları, korner ve kart sayıları (`python tools/gecmis_derle.py` ile güncellenir).
+`data/gecmis.json.gz`: football-data.co.uk'tan ~264 bin maç: 22 Avrupa ligi (Türkiye Süper Lig dahil) 2000'den bugüne
+(kapanış oranları, İY/MS skorları, korner, kart) ve 16 ek lig (Arjantin, Brezilya, Japonya, ABD...) 2012'den bugüne
+(yalnız 1-X-2 oranı ve maç sonu skoru). Alt/Üst oranı olmayan maçlarda 2.5 Üst olasılığı 1-X-2'den tahmin edilir
+(yalnız benzer maç aramasında; `ou`=0 işaretli, piyasa sapması düzeltmesine katılmaz). İY istatistikleri yalnız İY
+skoru olan maçlardan. `python tools/gecmis_derle.py` ile güncellenir.
+
+"Bu maçın farkı": ortak olasılıklar bütün veritabanının ortalama sonuç sıklığıyla (`gecmis.taban`) karşılaştırılır;
+belirgin daha olası / daha az olası sonuçlar gösterilir (en olası sonuç değildir).
 Her analizde maçın kâr payı ayıklanmış 1-X-2 ve 2.5 Üst olasılıklarına en yakın 500 geçmiş maç bulunur
 (`iddaa_bot/gecmis.py`); gerçekleşen sonuçlar beş tahminin yanına konur, model ile geçmişin çeliştiği tahminler
 işaretlenir, ikisinin birlikte en yüksek olasılık verdiği seçim "en sağlam seçim" olarak gösterilir.

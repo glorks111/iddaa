@@ -1,4 +1,4 @@
-"""Geçmişte benzer oranlarla oynanmış maçlar (football-data.co.uk, 22 lig, 2012'den bugüne ~110 bin maç).
+"""Geçmişte benzer oranlarla oynanmış maçlar (football-data.co.uk: 22 Avrupa ligi 2000'den, 16 ek lig 2012'den; ~264 bin maç).
 
 Bir maçın kâr payı ayıklanmış 1-X-2 ve 2.5 Üst olasılıklarına en yakın K geçmiş maç bulunur. Bunların
 gerçek sonuç dağılımı (MS, İY/MS, Alt/Üst, KG, skor, korner) çıkarılır ve aynı maçların KENDİ oranlarının
@@ -37,6 +37,8 @@ def yukle(yol=None):
     db = {k: np.array(v) for k, v in s.items()}
     for k in ("p1", "p0", "p2", "pu"):
         db[k] = db[k] / 10000.0
+    if "ou" not in db:  # eski dosya: hepsinde gerçek Alt/Üst oranı var
+        db["ou"] = np.ones(len(db["t"]), dtype=np.int64)
     db["X"] = np.stack([db["p1"], db["p2"], db["pu"]], 1) / OLCEK
     db["ligler"], db["takimlar"], db["olusturma"] = ham["ligler"], ham["takimlar"], ham.get("olusturma", "")
     db["n"] = len(db["t"])
@@ -77,23 +79,32 @@ def istatistik(idx, db=None):
         return {"p": k / n, "k": k, "aralik": _wilson(k, n)}
 
     ms = {"1": oran(fh > fa), "0": oran(fh == fa), "2": oran(fh < fa)}
+    ou = db["ou"][idx] == 1  # 2.5 Üst olasılığı gerçek orandan mı (değilse 1-X-2'den tahmin)
     imp = {"1": float(db["p1"][idx].mean()), "0": float(db["p0"][idx].mean()), "2": float(db["p2"][idx].mean()),
-           "u25": float(db["pu"][idx].mean())}
+           "u25": float(db["pu"][idx][ou].mean()) if ou.any() else float(db["pu"][idx].mean())}
+    gercek_u25 = float(((fh + fa)[ou] > 2.5).mean()) if ou.any() else None
+    n_ou = int(ou.sum())
     tot = fh + fa
     au = {f"{c}": oran(tot > c) for c in (0.5, 1.5, 2.5, 3.5, 4.5)}
     kg = oran((fh > 0) & (fa > 0))
+    iyv = (hh >= 0) & (ha >= 0)  # ilk yarı skoru olan maçlar
+    n_iy = int(iyv.sum())
+
+    def oran_iy(maske):
+        k = int((maske & iyv).sum())
+        return {"p": k / max(n_iy, 1), "k": k, "aralik": _wilson(k, n_iy)}
     iy = np.where(hh > ha, "1", np.where(hh == ha, "0", "2"))
     msr = np.where(fh > fa, "1", np.where(fh == fa, "0", "2"))
     iyms = {}
     for a in "102":
         for b in "102":
-            iyms[f"{a}/{b}"] = oran((iy == a) & (msr == b))
+            iyms[f"{a}/{b}"] = oran_iy((iy == a) & (msr == b))
     skor = {}
     for h, a in zip(fh, fa):
         key = f"{h}-{a}" if h <= 5 and a <= 5 else "diğer"
         skor[key] = skor.get(key, 0) + 1
     skor = sorted(({"skor": k, "p": v / n} for k, v in skor.items()), key=lambda x: -x["p"])[:8]
-    iy_au = {"0.5": oran((hh + ha) > 0.5), "1.5": oran((hh + ha) > 1.5)}
+    iy_au = {"0.5": oran_iy((hh + ha) > 0.5), "1.5": oran_iy((hh + ha) > 1.5)}
     ck = (db["ce"][idx] >= 0) & (db["cd"][idx] >= 0)
     korner = None
     if ck.sum() >= 50:
@@ -106,7 +117,7 @@ def istatistik(idx, db=None):
         yt = (db["ye"][idx] + db["yd"][idx])[yk]
         kart = {"n": int(yk.sum()), "ort": float(yt.mean()), **{f"{c}": float((yt > c).mean()) for c in (3.5, 4.5)}}
     return {"n": n, "ms": ms, "imp": imp, "au": au, "kg": kg, "iyms": iyms, "skor": skor, "iy_au": iy_au,
-            "korner": korner, "kart": kart}
+            "korner": korner, "kart": kart, "n_iy": n_iy, "n_ou": n_ou, "gercek_u25_ou": gercek_u25}
 
 
 def duzeltme(gercek, beklenen, n, n0=N0):
@@ -121,7 +132,8 @@ def ornek_maclar(idx, adet=8, db=None):
         t = int(db["t"][i])
         out.append({"tarih": f"{t % 100:02d}.{t // 100 % 100:02d}.{t // 10000}", "lig": db["ligler"][db["l"][i]],
                     "ev": db["takimlar"][db["e"][i]], "dep": db["takimlar"][db["d"][i]],
-                    "skor": f"{int(db['fh'][i])}-{int(db['fa'][i])}", "iy": f"{db['hh'][i]}-{db['ha'][i]}",
+                    "skor": f"{int(db['fh'][i])}-{int(db['fa'][i])}",
+                    "iy": f"{db['hh'][i]}-{db['ha'][i]}" if db["hh"][i] >= 0 else "?",
                     "oran": [round(float(1 / max(db["p1"][i], 1e-3)), 2), round(float(1 / max(db["p0"][i], 1e-3)), 2),
                              round(float(1 / max(db["p2"][i], 1e-3)), 2)]})
     return out
@@ -135,9 +147,40 @@ def mac_icin(p1, p0, p2, pu, k=K_VARSAYILAN):
     idx, yaricap = benzerler(p1, p2, pu, k)
     st = istatistik(idx, db)
     n = st["n"]
-    st["duzeltme"] = {"u25": duzeltme(st["au"]["2.5"]["p"], st["imp"]["u25"], n)}
+    # piyasa sapması yalnız gerçek Alt/Üst oranı olan benzerlerden
+    st["duzeltme"] = {"u25": duzeltme(st["gercek_u25_ou"], st["imp"]["u25"], st["n_ou"]) if st["n_ou"] else 0.0}
     st["yaricap"] = yaricap
     st["ornek"] = ornek_maclar(idx, 8, db)
     st["toplam_mac"] = int(db["n"])
+    st["lig_sayisi"] = len(set(db["l"].tolist())) 
+    st["ilk_yil"] = int(db["t"].min() // 10000)
+    st["taban"] = taban(db)
     st["olusturma"] = db["olusturma"]
     return st
+
+
+_TABAN = None
+
+
+def taban(db=None):
+    """Bütün veritabanında sonuçların ortalama sıklığı: 'bu maçın farkı' için karşılaştırma tabanı."""
+    global _TABAN
+    if _TABAN is not None:
+        return _TABAN
+    db = db or yukle()
+    fh, fa, hh, ha = db["fh"], db["fa"], db["hh"], db["ha"]
+    T = fh + fa
+    iyv = (hh >= 0) & (ha >= 0)
+    r = lambda a, b: np.where(a > b, "1", np.where(a == b, "0", "2"))  # noqa: E731
+    iy, ms = r(hh[iyv], ha[iyv]), r(fh[iyv], fa[iyv])
+    t = {"ms": {k: float((r(fh, fa) == k).mean()) for k in "102"},
+         "iyms": {f"{a}/{b}": float(((iy == a) & (ms == b)).mean()) for a in "102" for b in "102"},
+         "au": {str(c): float((T > c).mean()) for c in (0.5, 1.5, 2.5, 3.5, 4.5)},
+         "kg": float(((fh > 0) & (fa > 0)).mean()),
+         "iy_au": {"0.5": float(((hh + ha)[iyv] > 0.5).mean()), "1.5": float(((hh + ha)[iyv] > 1.5).mean())},
+         "skor": {}}
+    for h in range(6):
+        for a in range(6):
+            t["skor"][f"{h}-{a}"] = float(((fh == h) & (fa == a)).mean())
+    _TABAN = t
+    return t
