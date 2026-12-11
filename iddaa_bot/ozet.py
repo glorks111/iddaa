@@ -125,6 +125,7 @@ def ozet_verisi(a):
                          "oran": round(s.oran, 2) if s else None, "aciklama": aciklama, "liste": liste}
 
     # ---------------------------------------------- geçmişte benzer oranlı maçlar
+    g = None
     if pg is not None:
         try:
             g = G.mac_icin(p_ms["1"], p_ms["0"], p_ms["2"], float(pg[T > 2.5].sum()))
@@ -137,6 +138,13 @@ def ozet_verisi(a):
     if a.get("takim"):
         try:
             _form_bagla(sonuc, a["takim"])
+        except Exception:  # noqa: BLE001
+            pass
+
+    # ---------------------------------------------- dört kaynak ayrı ayrı + ortak sonuç
+    if pg is not None:
+        try:
+            _kaynaklar(sonuc, bul, pv, p_ms, float(pg[T > 2.5].sum()), p_kg, g, a.get("takim"))
         except Exception:  # noqa: BLE001
             pass
 
@@ -330,3 +338,141 @@ def _gecmis_bagla(sonuc, g, S, bul, d):
         "skor": [{"skor": x["skor"], "p": round(x["p"], 4)} for x in g["skor"]],
         "korner": g["korner"], "kart": g["kart"], "ornek": g["ornek"],
     }
+
+
+def _poisson_skor(le, ld, n=7):
+    import math
+    pe = [math.exp(-le) * le ** k / math.factorial(k) for k in range(n)]
+    pd = [math.exp(-ld) * ld ** k / math.factorial(k) for k in range(n)]
+    return {(h, d): pe[h] * pd[d] for h in range(n) for d in range(n)}
+
+
+def _form_golleri(tk):
+    """Takım formundan beklenen gol: ev (iç saha) attığı ile dep (deplasman) yediğinin ortalaması ve tersi."""
+    def al(t):
+        for k in ("yer", "lig", "genel"):
+            x = t.get(k)
+            if x and x.get("n", 0) >= 3:
+                return x
+        return None
+    e, d = al(tk["ev"]), al(tk["dep"])
+    if not e or not d:
+        return None
+    le = max(0.2, (e["atilan"] + d["yenen"]) / 2)
+    ld = max(0.2, (d["atilan"] + e["yenen"]) / 2)
+    return le, ld
+
+
+def _kaynaklar(sonuc, bul, pv, p_ms, p_u25, p_kg, g, tk):
+    """Dört kaynağı ayrı ayrı ve birlikte değerlendirir.
+    1) Tek pazar: her pazarın kendi oranı (kâr payı ayıklanmış), başka orana bakmadan.
+    2) Çapraz model: tüm oranların ikili/üçlü/dörtlü çapraz taramasıyla birlikte uydurulan tek skor dağılımı.
+    3) Geçmiş: bu oran profiline en yakın 500 eski maçın gerçek sonuçları.
+    4) Takım formu: son maçlar + puan durumu (form modeli; skor için form gollerinden Poisson).
+    Ortak: geri testte işe yarayan ağırlıklar (MS: model; 2.5: model + geçmiş düzeltmesi; KG ve skor: model ile
+    geçmiş eşit). Formun olasılığa ek katkısı geri testte ~0 çıktı: oy vermez, çelişirse uyarır/veto eder."""
+    fo = (tk or {}).get("form_olasilik") if tk else None
+
+    def adil(st, ad, sov=None):
+        x = bul(st, ad, sov)
+        return round(float(x.p_adil), 4) if x is not None and x.p_adil else None
+
+    satir = []
+    # MS
+    tek = {k: adil(1, k) for k in ("1", "0", "2")}
+    gec = {k: g["ms"][k]["p"] for k in ("1", "0", "2")} if g else None
+    frm = {k: fo[k] for k in ("1", "0", "2")} if fo else None
+    ort = dict(p_ms)
+    def ms_kisa(dct):
+        if not dct or any(v is None for v in dct.values()):
+            return None
+        k = max(dct, key=dct.get)
+        return {"ad": k, "p": round(float(dct[k]), 4)}
+    satir.append({"pazar": "Maç sonucu", "tek": ms_kisa(tek), "capraz": ms_kisa(p_ms), "gecmis": ms_kisa(gec),
+                  "form": ms_kisa(frm), "ortak": ms_kisa(ort)})
+
+    def ikili(ad_e, ad_h, pe):
+        if pe is None:
+            return None
+        return {"ad": ad_e, "p": round(float(pe), 4)} if pe >= 0.5 else {"ad": ad_h, "p": round(1 - float(pe), 4)}
+    # 2.5
+    au = sonuc.get("au", {}).get("secim", {})
+    pu_ort = au.get("p_ortak")
+    if pu_ort is not None:
+        pu_ort = pu_ort if au.get("ad") == "2.5 Üst" else 1 - pu_ort
+    else:
+        pu_ort = p_u25
+    satir.append({"pazar": "2.5 Alt/Üst", "tek": ikili("2.5 Üst", "2.5 Alt", adil(101, "2.5 Üst", 2.5)),
+                  "capraz": ikili("2.5 Üst", "2.5 Alt", p_u25),
+                  "gecmis": ikili("2.5 Üst", "2.5 Alt", g["au"]["2.5"]["p"] if g else None),
+                  "form": ikili("2.5 Üst", "2.5 Alt", fo["ust25"] if fo else None),
+                  "ortak": ikili("2.5 Üst", "2.5 Alt", pu_ort)})
+    # KG
+    pk_ort = (p_kg + g["kg"]["p"]) / 2 if g else p_kg
+    satir.append({"pazar": "Karşılıklı gol", "tek": ikili("KG Var", "KG Yok", adil(89, "KG Var")),
+                  "capraz": ikili("KG Var", "KG Yok", p_kg),
+                  "gecmis": ikili("KG Var", "KG Yok", g["kg"]["p"] if g else None),
+                  "form": ikili("KG Var", "KG Yok", fo["kg"] if fo else None),
+                  "ortak": ikili("KG Var", "KG Yok", pk_ort)})
+
+    # Skor: her kaynağın kendi en olası skoru; ortak = model + geçmiş eşit, ortak MS/Alt-Üst/KG ile uyumlu olan
+    def en(dct):
+        if not dct:
+            return None
+        k = max(dct, key=dct.get)
+        return {"ad": f"{k[0]}-{k[1]}", "p": round(float(dct[k]), 4)}
+    tek_s = {}
+    for (h, d_) in pv:
+        x = adil(86, f"{h}:{d_}")
+        if x:
+            tek_s[(h, d_)] = x
+    gec_s = {}
+    if g:
+        for x in g["skor"]:
+            try:
+                h, d_ = (int(v) for v in x["skor"].split("-"))
+            except ValueError:
+                continue
+            gec_s[(h, d_)] = x["p"]
+    fg = _form_golleri(tk) if tk else None
+    frm_s = _poisson_skor(*fg) if fg else None
+    ort_s = {k: (pv[k] + gec_s.get(k, 0.0)) / 2 if gec_s else pv[k] for k in pv}
+    ms_o = max(ort, key=ort.get)
+    ust_o, kg_o = pu_ort >= 0.5, pk_ort >= 0.5
+
+    def uygun(k, a_, b_):
+        h, d_ = k
+        r = "1" if h > d_ else ("0" if h == d_ else "2")
+        return r == ms_o and (not a_ or (h + d_ > 2.5) == ust_o) and (not b_ or (h > 0 and d_ > 0) == kg_o)
+    sirali = sorted(ort_s, key=lambda k: -ort_s[k])
+    sec, neden = sirali[0], "ortak dağılımda en olası skor"
+    for a_, b_, ac in ((True, True, "ortak MS, Alt/Üst ve KG ile uyumlu"), (True, False, "ortak MS ve Alt/Üst ile uyumlu"),
+                       (False, True, "ortak MS ve KG ile uyumlu"), (False, False, "ortak MS ile uyumlu")):
+        k = next((k for k in sirali if uygun(k, a_, b_)), None)
+        if k:
+            sec, neden = k, ac
+            break
+    satir.append({"pazar": "Skor", "tek": en(tek_s), "capraz": en(pv), "gecmis": en(gec_s), "form": en(frm_s),
+                  "ortak": {"ad": f"{sec[0]}-{sec[1]}", "p": round(float(ort_s[sec]), 4)}})
+    if fg:
+        sonuc.setdefault("beklenen", {})["form_gol"] = [round(fg[0], 2), round(fg[1], 2)]
+
+    # uyum sayısı: ortak sonucu kaç kaynak destekliyor
+    for r in satir:
+        o = r["ortak"]["ad"] if r.get("ortak") else None
+        kaynak = [r[k] for k in ("tek", "capraz", "gecmis", "form") if r.get(k)]
+        r["destek"] = sum(1 for x in kaynak if x["ad"] == o)
+        r["kaynak"] = len(kaynak)
+    sonuc["kaynaklar"] = satir
+
+    # skor kartı ortak sonuca göre
+    sk = sonuc.get("skor")
+    if sk:
+        ad = f"{sec[0]}-{sec[1]}"
+        s86 = bul(86, f"{sec[0]}:{sec[1]}")
+        sk.update({"tahmin": ad, "p": round(float(pv[sec]), 4), "p_ortak": round(float(ort_s[sec]), 4),
+                   "oran": round(s86.oran, 2) if s86 else None, "aciklama": neden})
+        if gec_s:
+            sk["p_gecmis"] = round(gec_s.get(sec, 0.0), 4)
+        top3 = sorted(ort_s, key=lambda k: -ort_s[k])[:3]
+        sk["ortak_en"] = [{"skor": f"{k[0]}-{k[1]}", "p": round(float(ort_s[k]), 4)} for k in top3]

@@ -447,6 +447,7 @@ function ozetHtml(r) {
   } else if (o.gecmis) {
     h.push(`<div class="banko yok"><div class="tahmin-ad">🛡️ En sağlam seçim</div><div class="ek">Bu maçta model ve geçmişin birlikte %60'ın üstünde verdiği 1.20+ oranlı seçim yok: sıkı maç, kupona koymadan önce iki kez düşün.</div></div>`);
   }
+  if (o.kaynaklar && o.kaynaklar.length) h.push(kaynakBolum(o.kaynaklar));
   if (o.ms) {
     const p = o.ms.olasilik, sec = o.ms.secim.ad;
     const parca = (k, c) => `<div class="${c} ${k === sec ? "vurgu" : ""}" style="flex:${Math.max(p[k], 0.08)}">${k === "0" ? "X" : k} ${yuzde(p[k])}</div>`;
@@ -480,7 +481,8 @@ function ozetHtml(r) {
     const s = o.skor;
     h.push(`<div class="tahmin"><div class="tahmin-ust"><span class="tahmin-ad">Skor tahmini</span><span class="yuzde">${esc(s.aciklama)}</span></div>
       <div class="skor-buyuk">${esc(s.tahmin)}</div>
-      <div class="yuzde">olasılık ${yuzde(s.p)}${s.oran ? ` · oran ${oran(s.oran)}` : ""}${s.p_gecmis != null ? ` · geçmişte ${yuzde(s.p_gecmis)}` : ""}</div>
+      <div class="yuzde">ortak olasılık ${yuzde(s.p_ortak != null ? s.p_ortak : s.p)}${s.oran ? ` · oran ${oran(s.oran)}` : ""}${s.p_gecmis != null ? ` · geçmişte ${yuzde(s.p_gecmis)}` : ""}</div>
+      ${s.ortak_en ? `<div class="ek">En olası 3 skor: ${s.ortak_en.map((x) => `<b>${esc(x.skor)}</b> ${yuzde(x.p)}`).join(" · ")} · üçü birlikte ${yuzde(s.ortak_en.reduce((a, x) => a + x.p, 0))}. Tek skor en iyi ihtimalle ~%10–15 tutar; bu yüzden skorlar maçtan maça benzer çıkar.</div>` : ""}
       <div class="skor-liste">${s.liste.map((x) => `<div><b>${esc(x.skor)}</b>${yuzde(x.p)} · ${oran(x.oran)}${x.p_gecmis != null ? `<div class="soluk">geçmiş ${yuzde(x.p_gecmis)}</div>` : ""}${x.en_iyi ? `<div class="iyi">en iyi ${oran(x.en_iyi)}</div>` : ""}</div>`).join("")}</div>
       ${s.liste.filter((x) => x.en_iyi).slice(0, 2).map((x) => `<div class="ipucu">💡 ${esc(x.skor)} için skor pazarı ${oran(x.oran)}, ama <b>${oran(x.en_iyi)}</b> veren yer: ${esc(x.en_iyi_yer)}</div>`).join("")}</div>`);
   }
@@ -489,6 +491,21 @@ function ozetHtml(r) {
   if (o.takim) h.push(takimBolum(o.takim));
   if (o.gecmis) h.push(gecmisBolum(o));
   return h.join("");
+}
+
+function kaynakBolum(rs) {
+  const ad = (x) => (x ? (x.ad === "0" ? "X" : x.ad) : "—");
+  const hucre = (x, o, b) => `<div class="k-hucre ${x && o && x.ad === o.ad ? "ayni" : x ? "farkli" : ""}"><small>${b}</small><b>${esc(ad(x))}</b><span>${x ? yuzde(x.p) : "veri yok"}</span></div>`;
+  const satir = (r) => {
+    const o = r.ortak, tam = r.destek === r.kaynak;
+    return `<div class="k-satir"><div class="k-bas"><span>${esc(r.pazar)}</span><b>${esc(ad(o))}</b><em>${o ? yuzde(o.p) : ""}</em>
+      <i class="${tam ? "tam" : r.destek * 2 > r.kaynak ? "yarim" : "zayif"}">${r.destek}/${r.kaynak} kaynak aynı</i></div>
+      <div class="k-izgara">${hucre(r.tek, o, "1 · Tek pazar")}${hucre(r.capraz, o, "2 · Çapraz tarama")}${hucre(r.gecmis, o, "3 · Eski maçlar")}${hucre(r.form, o, "4 · Takım formu")}</div></div>`;
+  };
+  return `<div class="tahmin kaynak"><div class="tahmin-ust"><span class="tahmin-ad">🧮 Dört kaynak · ortak sonuç</span></div>
+    <div class="ek" style="margin-top:0">Her kaynak <b>ayrı ayrı</b> değerlendirildi, büyük yazan <b>ortak sonuç</b>. Yeşil kutu ortak sonuçla aynı, kırmızı farklı diyor.</div>
+    ${rs.map(satir).join("")}
+    <div class="ek soluk">1: sadece o pazarın kendi oranı · 2: tüm oranların ikili/üçlü/dörtlü çapraz karşılaştırması · 3: bu oranlarla oynanmış 500 eski maçın gerçek sonucu · 4: son maçlar + puan durumu. Ortak sonuçta ağırlıklar eski maçlarla yapılan testten: form olasılığa ek bilgi katmadığı için oy vermez, ters derse uyarır ve en sağlam seçimi düşürür.</div></div>`;
 }
 
 function anomaliBolum(an) {
