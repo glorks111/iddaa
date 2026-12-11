@@ -460,8 +460,9 @@ function ozetHtml(r) {
     const [ilk, ...diger] = o.iyms.liste;
     h.push(`<div class="tahmin"><div class="tahmin-ust"><span class="tahmin-ad">İlk yarı / Maç sonucu</span>${guc(ilk.p + 0.25)}</div>
       ${secimSatir(ilk)}${ilk.p_gecmis != null ? `<div class="gecmis-satir">📚 Geçmiş: benzer maçlarda <b>${yuzde(ilk.p_gecmis)}</b>${o.iyms.gecmis_en ? " · en sık: " + o.iyms.gecmis_en.map((x) => `${esc(x.ad)} ${yuzde(x.p)}`).join(", ") : ""}</div>` : ""}
-      <div class="cipler">${diger.map((x) => `<span class="cip">${esc(x.ad)} @${oran(x.oran)} · ${yuzde(x.p)}</span>`).join("")}</div>
-      ${o.iyms.iy ? `<div class="ek">Sadece ilk yarı: <b>${esc(o.iyms.iy.ad)}</b> @${oran(o.iyms.iy.oran)} · ${yuzde(o.iyms.iy.p)}</div>` : ""}</div>`);
+      <div class="cipler">${diger.map((x) => `<span class="cip">${esc(x.ad)}${x.oran ? ` @${oran(x.oran)}` : ""} · ${yuzde(x.p)}</span>`).join("")}</div>
+      ${o.iyms.pazar_yok ? '<div class="ek">Bu maçta sitede İY/MS bahsi açılmamış; tahmin modelin iki yarıyı ayrı hesaplamasından.</div>' : ""}
+      ${o.iyms.iy ? `<div class="ek">Sadece ilk yarı: <b>${esc(o.iyms.iy.ad)}</b>${o.iyms.iy.oran ? ` @${oran(o.iyms.iy.oran)}` : ""} · ${yuzde(o.iyms.iy.p)}</div>` : ""}</div>`);
   }
   if (o.au) {
     const sec = o.au.secim;
@@ -494,8 +495,8 @@ function ozetHtml(r) {
 }
 
 function kaynakBolum(rs) {
-  const ad = (x) => (x ? (x.ad === "0" ? "X" : x.ad) : "—");
-  const hucre = (x, o, b) => `<div class="k-hucre ${x && o && x.ad === o.ad ? "ayni" : x ? "farkli" : ""}"><small>${b}</small><b>${esc(ad(x))}</b><span>${x ? yuzde(x.p) : "veri yok"}</span></div>`;
+  const ad = (x) => (x ? (x.ad === "0" ? "X" : x.ad.replace(/^0\//, "X/").replace(/\/0$/, "/X")) : "—");
+  const hucre = (x, o, b) => `<div class="k-hucre ${x && o && x.ad === o.ad ? "ayni" : x ? "farkli" : ""}"><small>${b}</small><b>${esc(ad(x))}</b><span>${x ? yuzde(x.p) : "yetersiz"}</span></div>`;
   const satir = (r) => {
     const o = r.ortak, tam = r.destek === r.kaynak;
     return `<div class="k-satir"><div class="k-bas"><span>${esc(r.pazar)}</span><b>${esc(ad(o))}</b><em>${o ? yuzde(o.p) : ""}</em>
@@ -650,7 +651,7 @@ function paylasMetni(r) {
   const u = (x) => (x && x.uyum === false ? " ⚠" : x && x.uyum ? " ✓" : "");
   if (o.banko) s.push(`🛡️ En sağlam: ${o.banko.ad} @${oran(o.banko.oran)}`);
   if (o.ms) s.push(`MS: ${o.ms.secim.ad} @${oran(o.ms.secim.oran)} (${yuzde(o.ms.secim.p)})${u(o.ms.secim)}`);
-  if (o.iyms && o.iyms.liste[0]) s.push(`İY/MS: ${o.iyms.liste[0].ad} @${oran(o.iyms.liste[0].oran)}`);
+  if (o.iyms && o.iyms.liste[0]) s.push(`İY/MS: ${o.iyms.liste[0].ad}${o.iyms.liste[0].oran ? ` @${oran(o.iyms.liste[0].oran)}` : ` %${Math.round(o.iyms.liste[0].p * 100)}`}`);
   if (o.au) s.push(`Alt/Üst: ${o.au.secim.ad} @${oran(o.au.secim.oran)} (${yuzde(o.au.secim.p_ortak || o.au.secim.p)})${u(o.au.secim)}`);
   if (o.kg) s.push(`KG: ${o.kg.secim.ad} @${oran(o.kg.secim.oran)} (${yuzde(o.kg.secim.p_ortak || o.kg.secim.p)})${u(o.kg.secim)}`);
   if (o.skor) s.push(`Skor: ${o.skor.tahmin}`);

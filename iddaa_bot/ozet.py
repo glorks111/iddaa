@@ -61,8 +61,25 @@ def ozet_verisi(a):
 
         iyms = sorted([x for x in S if x.st == 90], key=lambda x: -x.p_model)
         iy = [x for x in S if x.st == 88]
-        sonuc["iyms"] = {"liste": [d(x) for x in iyms[:3]],
-                         "iy": d(max(iy, key=lambda x: x.p_model)) if iy else None}
+        h1, a1 = GOL.h1, GOL.a1
+        r1 = {"1": h1 > a1, "0": h1 == a1, "2": h1 < a1}
+        r2 = {"1": H > A, "0": H == A, "2": H < A}
+        p_iyms = {f"{i}/{j}": float(pg[r1[i] & r2[j]].sum()) for i in r1 for j in r2}
+        if iyms:
+            liste = [d(x) for x in iyms[:3]]
+            pazar_yok = False
+        else:  # sitede İY/MS pazarı açılmamış: iki yarıyı ayrı hesaplayan modelden
+            liste = [{"ad": k, "p": round(v, 4), "adil": round(1 / max(v, 1e-9), 2)}
+                     for k, v in sorted(p_iyms.items(), key=lambda kv: -kv[1])[:3]]
+            pazar_yok = True
+        if iy:
+            iy_sec = d(max(iy, key=lambda x: x.p_model))
+        else:
+            p_iy = {k: float(pg[m_].sum()) for k, m_ in r1.items()}
+            k = max(p_iy, key=p_iy.get)
+            iy_sec = {"ad": f"İY {k}", "p": round(p_iy[k], 4)}
+        sonuc["iyms"] = {"liste": liste, "iy": iy_sec, "pazar_yok": pazar_yok,
+                         "olasilik": {k: round(v, 4) for k, v in p_iyms.items()}}
 
         cizgi = []
         for c in (0.5, 1.5, 2.5, 3.5, 4.5):
@@ -414,6 +431,27 @@ def _kaynaklar(sonuc, bul, pv, p_ms, p_u25, p_kg, g, tk):
                   "gecmis": ikili("KG Var", "KG Yok", g["kg"]["p"] if g else None),
                   "form": ikili("KG Var", "KG Yok", fo["kg"] if fo else None),
                   "ortak": ikili("KG Var", "KG Yok", pk_ort)})
+
+    # İY/MS: tek pazar, çapraz model, geçmiş; ortak = model + geçmiş eşit (formda ilk yarı verisi yetersiz)
+    adlar = [f"{x}/{y}" for x in ("1", "0", "2") for y in ("1", "0", "2")]
+    iy_tek, iy_mod = {}, dict((sonuc.get("iyms") or {}).get("olasilik") or {})
+    for k in adlar:
+        x = bul(90, k)
+        if x is not None:
+            iy_mod[k] = float(x.p_model)
+            if x.p_adil:
+                iy_tek[k] = float(x.p_adil)
+    if iy_mod:
+        iy_gec = {k: g["iyms"][k]["p"] for k in adlar if g and k in g["iyms"]}
+        iy_ort = {k: (iy_mod[k] + iy_gec[k]) / 2 if k in iy_gec else iy_mod[k] for k in iy_mod}
+
+        def en_ad(dct):
+            if not dct:
+                return None
+            k = max(dct, key=dct.get)
+            return {"ad": k, "p": round(float(dct[k]), 4)}
+        satir.append({"pazar": "İY / MS", "tek": en_ad(iy_tek), "capraz": en_ad(iy_mod), "gecmis": en_ad(iy_gec),
+                      "form": None, "ortak": en_ad(iy_ort)})
 
     # Skor: her kaynağın kendi en olası skoru; ortak = model + geçmiş eşit, ortak MS/Alt-Üst/KG ile uyumlu olan
     def en(dct):
