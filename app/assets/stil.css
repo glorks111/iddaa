@@ -249,3 +249,4 @@ details.detay[open] > summary::after { content:"－"; }
 .anomali-cip.yok { border-color:var(--cizgi); background:var(--kart); color:var(--soluk); font-size:13px; }
 .anomali.yok { border-left-color:var(--cizgi); }
 .anomali-aciklama { font-size:12.5px; color:var(--soluk); margin:-4px 0 10px; }
+.anomali .acikla { margin-top:8px; padding:8px 10px; border-radius:10px; background:rgba(255,255,255,.05); font-size:13px; line-height:1.45; }
