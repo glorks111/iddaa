@@ -355,7 +355,13 @@ async function analizEt(link, etiket) {
     await ciz();
     const no = macNo(link);
     const k = no ? kirp(no, nesine, iddaa) : { nesine: nesine || '{"sg":{"EA":[]}}', iddaa };
-    const ham = await Motor.analiz(link, { nesine: k.nesine, iddaa: k.iddaa, config });
+    const veriler = { nesine: k.nesine, iddaa: k.iddaa, config };
+    if (no) {  // takım formu, puan durumu, rekabet geçmişi (Nesine istatistik); alınamazsa analiz yine yapılır
+      const tur = ["CornerAndCards", "LeagueTable", "CompetitionHistory"];
+      const st = await Promise.all(tur.map((t) => indir(`https://apistats.nesine.com/api/v3/HeadToHead/${no}/${t}`, false)));
+      tur.forEach((t, i) => { if (st[i]) veriler["takim_" + t] = st[i]; });
+    }
+    const ham = await Motor.analiz(link, veriler);
     const r = JSON.parse(ham);
     if (r.hata) throw new Error(r.hata);
     r.zaman = Date.now();
@@ -399,8 +405,13 @@ function gecmisSatir(s, n) {
   const r = s.uyum === false ? '<span class="rozet celiski">⚠ Çelişkili</span>' : '<span class="rozet uyum">✓ Uyumlu</span>';
   return `<div class="gecmis-satir">📚 Geçmiş: benzer ${n || 500} maçta <b>${yuzde(s.p_gecmis)}</b> tuttu ${r}</div>`;
 }
+function formSatir(s) {
+  if (!s || s.p_form == null) return "";
+  const r = s.uyum_form === false ? '<span class="rozet celiski">⚠ Çelişkili</span>' : '<span class="rozet uyum">✓ Uyumlu</span>';
+  return `<div class="gecmis-satir">📋 Form: son maçlara göre <b>${yuzde(s.p_form)}</b> ${r}</div>`;
+}
 function gucG(s) {
-  if (s && s.uyum === false) return '<span class="guc g1">Çelişkili</span>';
+  if (s && (s.uyum === false || s.uyum_form === false)) return '<span class="guc g1">Çelişkili</span>';
   return guc(s ? (s.p_ortak != null ? s.p_ortak : s.p) : 0);
 }
 function secimSatir(s) {
@@ -427,7 +438,10 @@ function ozetHtml(r) {
     const x = o.banko;
     h.push(`<div class="banko"><div class="tahmin-ad">🛡️ En sağlam seçim</div>
       <div class="secim"><b>${esc(x.ad)}</b><span class="oran-rozet">${oran(x.oran)}</span></div>
-      <div class="ek">Model ${yuzde(x.p_ortak)} · geçmişte benzer ${gn} maçta ${yuzde(x.p_gecmis)} · ikisi aynı yönde</div></div>`);
+      <div class="ek">Model ${yuzde(x.p_ortak)} · geçmişte benzer ${gn} maçta ${yuzde(x.p_gecmis)}${x.p_form != null ? ` · form ${yuzde(x.p_form)}` : ""} · ${x.uyum_form ? "<b>üç kaynak aynı yönde</b>" : "ikisi aynı yönde"}</div></div>`);
+  } else if (o.banko_dusen) {
+    const x = o.banko_dusen;
+    h.push(`<div class="banko yok"><div class="tahmin-ad">🛡️ En sağlam seçim</div><div class="ek"><b>${esc(x.ad)}</b> @${oran(x.oran)} aday olacaktı (model ve geçmiş aynı yönde) ama <b>takım formu çelişiyor</b> (form ${yuzde(x.p_form || 0)}). Bu maçı kupona koymamak daha doğru.</div></div>`);
   } else if (o.gecmis) {
     h.push(`<div class="banko yok"><div class="tahmin-ad">🛡️ En sağlam seçim</div><div class="ek">Bu maçta model ve geçmişin birlikte %60'ın üstünde verdiği 1.20+ oranlı seçim yok: sıkı maç, kupona koymadan önce iki kez düşün.</div></div>`);
   }
@@ -435,7 +449,7 @@ function ozetHtml(r) {
     const p = o.ms.olasilik, sec = o.ms.secim.ad;
     const parca = (k, c) => `<div class="${c} ${k === sec ? "vurgu" : ""}" style="flex:${Math.max(p[k], 0.08)}">${k === "0" ? "X" : k} ${yuzde(p[k])}</div>`;
     h.push(`<div class="tahmin"><div class="tahmin-ust"><span class="tahmin-ad">Maç sonucu</span>${gucG(o.ms.secim)}</div>
-      ${secimSatir(o.ms.secim)}${gecmisSatir(o.ms.secim, gn)}
+      ${secimSatir(o.ms.secim)}${gecmisSatir(o.ms.secim, gn)}${formSatir(o.ms.secim)}
       <div class="ms-cubuk">${parca("1", "c1")}${parca("0", "c0")}${parca("2", "c2")}</div>
       ${o.ms.guvenli ? `<div class="ek">Daha güvenli: <b>Çifte Şans ${esc(o.ms.guvenli.ad)}</b> @${oran(o.ms.guvenli.oran)} · ${yuzde(o.ms.guvenli.p)}</div>` : ""}</div>`);
   }
@@ -449,14 +463,14 @@ function ozetHtml(r) {
   if (o.au) {
     const sec = o.au.secim;
     h.push(`<div class="tahmin"><div class="tahmin-ust"><span class="tahmin-ad">Alt / Üst</span>${gucG(sec)}</div>
-      ${secimSatir(sec)}${gecmisSatir(sec, gn)}
+      ${secimSatir(sec)}${gecmisSatir(sec, gn)}${formSatir(sec)}
       <div class="cubuklar">${o.au.cizgiler.filter((c) => c.cizgi >= 1.5).map((c) => `<div class="cubuk-satir ${c.cizgi === 2.5 ? "secili" : ""}"><span>${c.cizgi} Üst</span><div class="cubuk"><div style="width:${Math.round(c.ust * 100)}%"></div>${c.gecmis != null ? `<i style="left:${Math.round(c.gecmis * 100)}%"></i>` : ""}</div><span>${yuzde(c.ust)}</span></div>`).join("")}</div>
       ${o.au.cizgiler[0].gecmis != null ? '<div class="ek">Çubuk = model · beyaz çizgi = geçmişte gerçekleşen</div>' : ""}
       ${o.au.deger ? `<div class="ipucu">💎 Fiyatı en iyi barem: <b>${esc(o.au.deger.ad)}</b> @${oran(o.au.deger.oran)} · ${yuzde(o.au.deger.p)}</div>` : ""}</div>`);
   }
   if (o.kg) {
     h.push(`<div class="tahmin"><div class="tahmin-ust"><span class="tahmin-ad">Karşılıklı gol</span>${gucG(o.kg.secim)}</div>
-      ${secimSatir(o.kg.secim)}${gecmisSatir(o.kg.secim, gn)}
+      ${secimSatir(o.kg.secim)}${gecmisSatir(o.kg.secim, gn)}${formSatir(o.kg.secim)}
       <div class="cubuklar"><div class="cubuk-satir"><span>KG Var</span><div class="cubuk"><div style="width:${Math.round(o.kg.p_var * 100)}%"></div>${o.kg.p_gecmis != null ? `<i style="left:${Math.round(o.kg.p_gecmis * 100)}%"></i>` : ""}</div><span>${yuzde(o.kg.p_var)}</span></div></div>
       ${o.kg.secim.p_ortak != null ? `<div class="ek">Model + geçmiş ortak olasılık: <b>${yuzde(o.kg.secim.p_ortak)}</b></div>` : ""}</div>`);
   }
@@ -469,6 +483,7 @@ function ozetHtml(r) {
       ${s.liste.filter((x) => x.en_iyi).slice(0, 2).map((x) => `<div class="ipucu">💡 ${esc(x.skor)} için skor pazarı ${oran(x.oran)}, ama <b>${oran(x.en_iyi)}</b> veren yer: ${esc(x.en_iyi_yer)}</div>`).join("")}</div>`);
   }
 
+  if (o.takim) h.push(takimBolum(o.takim));
   if (o.gecmis) h.push(gecmisBolum(o));
   h.push('<div class="bolum-bas">🚨 Yakalanan anomaliler</div>');
   h.push(`<div class="ozet-kutular">
@@ -493,6 +508,29 @@ function ozetHtml(r) {
     h.push(`<div class="anomali"><div class="a-ust">Mantık hatası</div><div class="a-alt">${esc(x)}</div></div>`);
   }
   return h.join("");
+}
+
+function takimBolum(t) {
+  const harf = (f) => (f || "").split("").map((c) => `<i class="f-${c}">${c}</i>`).join("");
+  const k = (x) => x.lig || x.genel || {};
+  const sayi = (v, d = 2) => (v == null ? "-" : (+v).toFixed(d));
+  const tb = (x) => x.tablo ? `${x.tablo.sira}. / ${x.tablo.takim_sayisi} · <b>${x.tablo.puan}</b> puan` : "-";
+  const satir = (ad, f) => `<tr><th>${ad}</th><td>${f(t.ev)}</td><td>${f(t.dep)}</td></tr>`;
+  const fo = t.form_olasilik;
+  return `<div class="bolum-bas">📋 Takım analizi</div><div class="tahmin takim">
+    <table class="takim-tablo"><tr><th></th><td><b>${esc(t.ev.ad)}</b></td><td><b>${esc(t.dep.ad)}</b></td></tr>
+    ${satir("Puan durumu", tb)}
+    ${satir("Son 6", (x) => `<span class="form">${harf((x.genel || {}).form)}</span>`)}
+    ${satir("İç saha / dep.", (x) => `<span class="form">${harf((x.yer || {}).form)}</span>`)}
+    ${satir("Attığı / yediği", (x) => `${sayi(k(x).atilan)} / ${sayi(k(x).yenen)}`)}
+    ${satir("2.5 Üst · KG", (x) => k(x).ust25 != null ? `${yuzde(k(x).ust25)} · ${yuzde(k(x).kg)}` : "-")}
+    ${satir("Korner +/−", (x) => `${sayi(k(x).korner_lehine, 1)} / ${sayi(k(x).korner_aleyhine, 1)}`)}
+    ${satir("İY korner", (x) => sayi(k(x).iy_korner, 1))}
+    </table>
+    ${t.h2h && t.h2h.length ? `<div class="ek"><b>Aralarındaki maçlar:</b> ${t.h2h.map((x) => `${esc(x.ev)} <b>${esc(x.skor)}</b> ${esc(x.dep)}`).join(" · ")}</div>` : ""}
+    ${fo ? `<div class="ek">Yalnız forma göre: 1 ${yuzde(fo["1"])} · X ${yuzde(fo["0"])} · 2 ${yuzde(fo["2"])} · 2.5 Üst ${yuzde(fo.ust25)} · KG ${yuzde(fo.kg)}</div>` : ""}
+    <div class="ek soluk">Form ve puan durumu oranlara zaten yansır; burada onay/uyarı olarak kullanılır. Geri testte oran ile form aynı yöndeyken isabet daha yüksek çıktı.</div>
+  </div>`;
 }
 
 function gecmisBolum(o) {

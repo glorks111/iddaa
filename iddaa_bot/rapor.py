@@ -153,10 +153,25 @@ def _gecmis_kontrol(a, w):
         par.append("en sık skorlar " + ", ".join(f"{x['skor']} %{100 * x['p']:.0f}" for x in g["skor"][:3]))
     toplam = f"{g['toplam']:,}".replace(",", ".")
     w(f"**Geçmiş kontrolü** ({g['n']} benzer oranlı maç, toplam {toplam} maçlık veritabanı): " + " · ".join(par))
+    fo = (o.get("takim") or {}).get("form_olasilik")
+    if fo:
+        par = []
+        for k in ("ms", "au", "kg"):
+            x = (o.get(k) or {}).get("secim")
+            if x and x.get("p_form") is not None:
+                par.append(f"{('MS ' if k == 'ms' else '') + x['ad']} formda %{100 * x['p_form']:.0f} "
+                           + ("✓" if x.get("uyum_form") else "⚠ çelişki"))
+        if par:
+            w("**Form kontrolü** (son 6 maç + puan durumu): " + " · ".join(par))
     b = o.get("banko")
     if b:
         w(f"- **En sağlam seçim:** {b['tur']} **{b['ad']} @{b['oran']:.2f}** (model %{100 * b['p_ortak']:.0f}, "
-          f"geçmiş %{100 * b['p_gecmis']:.0f})")
+          f"geçmiş %{100 * b['p_gecmis']:.0f}" + (f", form %{100 * b['p_form']:.0f}" if b.get("p_form") is not None else "")
+          + (" · üç kaynak aynı yönde" if b.get("uyum_form") else "") + ")")
+    elif o.get("banko_dusen"):
+        b = o["banko_dusen"]
+        w(f"- **En sağlam seçim yok:** {b['ad']} @{b['oran']:.2f} aday olacaktı (model ve geçmiş aynı yönde) ama "
+          f"takım formu çelişiyor (form %{100 * (b['p_form'] or 0):.0f}). Bu maçı kupona koymamak daha doğru.")
     else:
         w("- **En sağlam seçim:** bu maçta model ve geçmişin birlikte %60'ın üstünde verdiği 1.20+ oranlı seçim yok "
           "(sıkı maç).")
@@ -165,6 +180,58 @@ def _gecmis_kontrol(a, w):
     if celiski:
         w(f"- ⚠ Model ile geçmişin çeliştiği tahmin(ler): {', '.join(celiski)}. Geri testte çelişkili tahminler "
           "yazı-tura seviyesinde tuttu; bunları kupona koyma.")
+    w("")
+
+
+def _form_harf(f):
+    return " ".join({"G": "🟩", "B": "🟨", "M": "🟥"}.get(c, c) for c in f)
+
+
+def _takim_bolumu(a, w):
+    o = a.get("_ozet")
+    t = o and o.get("takim")
+    if not t:
+        return
+    w("## 9. Takım analizi (form, puan durumu, rekabet geçmişi)")
+    w("Kaynak: Nesine istatistik. Son 6 maç; `lig` = yalnız bu ligdeki maçlar.")
+    w("")
+    w("| | " + t["ev"]["ad"] + " | " + t["dep"]["ad"] + " |")
+    w("|---|---|---|")
+
+    def satir(ad, f):
+        w(f"| {ad} | {f(t['ev'])} | {f(t['dep'])} |")
+
+    def g(x, k, fmt="{:.2f}"):
+        v = x.get(k) if x else None
+        return "-" if v is None else fmt.format(v)
+    tb = lambda x: (f"{x['tablo']['sira']}./{x['tablo']['takim_sayisi']} · {x['tablo']['puan']} puan "
+                    f"({x['tablo']['g']}G {x['tablo']['b']}B {x['tablo']['m']}M, {x['tablo']['ag']}:{x['tablo']['yg']})") if x.get("tablo") else "-"
+    satir("Puan durumu", tb)
+    satir("Son 6 (tümü)", lambda x: _form_harf(x["genel"]["form"]) if x.get("genel") else "-")
+    satir("Son 6 (lig)", lambda x: _form_harf(x["lig"]["form"]) if x.get("lig") else "-")
+    satir("İç saha / deplasman son 6", lambda x: _form_harf(x["yer"]["form"]) if x.get("yer") else "-")
+    k = lambda x: x.get("lig") or x.get("genel")
+    satir("Attığı / yediği (maç başı)", lambda x: f"{g(k(x), 'atilan')} / {g(k(x), 'yenen')}")
+    satir("2.5 Üst / KG Var oranı", lambda x: f"%{100 * k(x)['ust25']:.0f} / %{100 * k(x)['kg']:.0f}" if k(x) else "-")
+    satir("İlk yarı gol (maç başı)", lambda x: g(k(x), "iy_gol"))
+    satir("Korner lehine / aleyhine", lambda x: f"{g(k(x), 'korner_lehine', '{:.1f}')} / {g(k(x), 'korner_aleyhine', '{:.1f}')}")
+    satir("İlk yarı toplam korner", lambda x: g(k(x), "iy_korner", "{:.1f}"))
+    satir("Sarı kart (maç başı)", lambda x: g(k(x), "sari_kart", "{:.1f}"))
+    w("")
+    if t.get("h2h"):
+        h = t.get("h2h_ozet") or {}
+        w(f"**Aralarındaki son {len(t['h2h'])} maç:** " + " · ".join(f"{x['ev']} {x['skor']} {x['dep']} ({x['tarih']})" for x in t["h2h"])
+          + (f" — 2.5 Üst %{100 * h['ust25']:.0f}, KG %{100 * h['kg']:.0f}" if h else ""))
+        w("")
+    fo = t.get("form_olasilik")
+    if fo:
+        w(f"**Yalnız forma göre:** MS 1 %{100 * fo['1']:.0f} · X %{100 * fo['0']:.0f} · 2 %{100 * fo['2']:.0f} · "
+          f"2.5 Üst %{100 * fo['ust25']:.0f} · KG Var %{100 * fo['kg']:.0f}")
+        w("")
+    w("> Geri test (~98 bin maç, 2023 sonrası 23 bin maçta test): form ve puan durumu oranların üstüne olasılık "
+      "olarak neredeyse bilgi eklemiyor (oranlar bunu zaten içeriyor). Ama oranlar ile form aynı yönü gösterdiğinde "
+      "isabet daha yüksek: 2.5 Alt/Üst %58.4'e karşı çelişkide %56.2, KG %56.9'a karşı %53.3. Bu yüzden form "
+      "olasılığı değiştirmez, onay/uyarı olarak kullanılır.")
     w("")
 
 
@@ -462,6 +529,7 @@ def rapor(a, en_cok=15):
       "Beklenen getirisi pozitif seçenek nadirdir; anomaliler 'sitenin kendi içinde tutarsız olduğu yer'dir, kesin sonuç değildir.")
     w("")
     _gecmis_bolumu(a, w)
+    _takim_bolumu(a, w)
     if a["atlanan"]:
         w("<details><summary>Modele bağlanamayan pazarlar</summary>\n")
         for ad, neden in a["atlanan"]:

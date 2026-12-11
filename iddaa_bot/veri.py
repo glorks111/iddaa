@@ -57,6 +57,26 @@ def _getir(url, ad, max_yas=120, referer=None):
 DOSYA = {}  # kayıtlı bülten dosyası ile çalışmak için: {"nesine": yol, "iddaa": yol}
 
 
+def takim_verisi(no):
+    """Nesine istatistik sayfasının yüklediği takım verileri (son maçlar+korner/kart, puan tablosu, rekabet geçmişi).
+    Alınamayanlar atlanır; hiçbiri yoksa boş sözlük."""
+    from .takim import ADRES, TURLER
+    v = {}
+    for tur in TURLER:
+        if f"takim_{tur}" in DOSYA:
+            try:
+                v[tur] = _dosyadan(f"takim_{tur}")
+            except Exception:  # noqa: BLE001
+                pass
+            continue
+        try:
+            v[tur] = _getir(ADRES.format(no=no, tur=tur), f"takim_{no}_{tur}.json", max_yas=3600,
+                            referer="https://istatistik.nesine.com/")
+        except Exception:  # noqa: BLE001
+            pass
+    return v
+
+
 def _dosyadan(ad):
     if ad in DOSYA:
         with open(DOSYA[ad], encoding="utf-8") as f:

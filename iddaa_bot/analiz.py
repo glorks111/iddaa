@@ -237,7 +237,17 @@ def analiz_et(mac):
 
     oyuncu = _oyuncu_analizi(oyuncu_pz, gp)
 
+    # takım analizi (form, puan durumu, rekabet geçmişi, korner) — tahmini değiştirmez, ikinci görüş/uyum kontrolü
+    takim_analizi = None
+    try:
+        from . import takim as TK
+        from . import veri as V
+        takim_analizi = TK.analiz(V.takim_verisi(mac["no"]), ev, dep)
+    except Exception:  # noqa: BLE001
+        takim_analizi = None
+
     return {"kombinasyon": kombinasyon, "mac": mac, "gp": gp, "kp": kp, "cp": cp, "ctx": ctx, "satirlar": tum,
+            "takim": takim_analizi,
             "gol_pz": gol_pz, "korner_pz": korner_pz, "kart_pz": kart_pz,
             "tipik_marj": tipik_marj, "pazar_uyum": pazar_uyum, "ayni": ayni, "ters": ters, "dutch": dutch, "en_iyi": en_iyi,
             "oyuncu": oyuncu, "ladder": ladder, "atlanan": atlanan}

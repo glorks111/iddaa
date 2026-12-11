@@ -30,10 +30,10 @@ PY
 rm -rf "$OUT"
 mkdir -p "$OUT/pyodide" "$OUT/py/iddaa_bot" "$OUT/py/data"
 cp "$INDIR"/* "$OUT/pyodide/"
-cp iddaa_bot/*.py "$OUT/py/iddaa_bot/"
+cp iddaa_bot/*.py iddaa_bot/*.json "$OUT/py/iddaa_bot/"
 # .gz uzantısı Android derlemesinde açılıp atılır: .bin adıyla konur, motor /app/data/gecmis.json.gz olarak yazar
 cp data/gecmis.json.gz "$OUT/py/data/gecmis.bin"
-(cd "$OUT/py" && python3 -c "import glob,json;print(json.dumps(sorted(glob.glob('iddaa_bot/*.py'))+sorted(glob.glob('data/*.bin'))))" > liste.json)
+(cd "$OUT/py" && python3 -c "import glob,json;print(json.dumps(sorted(glob.glob('iddaa_bot/*.py'))+sorted(glob.glob('iddaa_bot/*.json'))+sorted(glob.glob('data/*.bin'))))" > liste.json)
 
 if [ -z "${KEYSTORE:-}" ] && [ ! -f app/debug.keystore ]; then
   keytool -genkeypair -keystore app/debug.keystore -storepass "${KS_PASS:-iddaa123}" -keypass "${KS_PASS:-iddaa123}" \

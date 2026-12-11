@@ -86,6 +86,7 @@ public class MainActivity extends Activity {
                 if (HOST.equals(h)) return varlik(u.getPath());
                 if ("cdnbulten.nesine.com".equals(h)) return vekil(u.toString(), "https://www.nesine.com/");
                 if ("sportsbookv2.iddaa.com".equals(h)) return vekil(u.toString(), "https://www.iddaa.com/");
+                if ("apistats.nesine.com".equals(h)) return vekil(u.toString(), "https://istatistik.nesine.com/");
                 return null;
             }
 

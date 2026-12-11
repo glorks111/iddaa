@@ -133,6 +133,13 @@ def ozet_verisi(a):
         if g:
             _gecmis_bagla(sonuc, g, S, bul, d)
 
+    # ---------------------------------------------- takım formu / puan durumu (ikinci görüş)
+    if a.get("takim"):
+        try:
+            _form_bagla(sonuc, a["takim"])
+        except Exception:  # noqa: BLE001
+            pass
+
     # ---------------------------------------------- öne çıkan anomaliler
     aday = [s for s in S if s.p_adil and s.p_model >= 0.03 and not s.sonuc.get("yaklasik")]
     deger = sorted([s for s in aday if s.p_model >= 0.2], key=lambda s: -(s.oran * s.p_model))[:4]
@@ -161,6 +168,67 @@ def ozet_verisi(a):
         "tarama": {"ikili": k.get("ikili", 0), "uclu": k.get("uclu", 0), "dortlu": k.get("dortlu", 0)},
     }
     return sonuc
+
+
+def _takim_kisa(t):
+    """Arayüz için takım özeti (JSON-uyumlu, küçük)."""
+    def oz(x):
+        if not x:
+            return None
+        k = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in x.items() if k != "maclar"}
+        k["maclar"] = x["maclar"][:6]
+        return k
+    return {"ad": t["ad"], "genel": oz(t["genel"]), "yer": oz(t["yer"]), "lig": oz(t["lig"]), "tablo": t["tablo"]}
+
+
+def _form_bagla(sonuc, tk):
+    """Form modelinin olasılıklarını tahminlerin yanına koyar (p_form, uyum_form); en sağlam seçimde form
+    çelişiyorsa o seçim düşer. Geri test: oran ile form aynı yöndeyken isabet daha yüksek (bkz. takim.py)."""
+    fo = tk.get("form_olasilik")
+    sonuc["takim"] = {"ev": _takim_kisa(tk["ev"]), "dep": _takim_kisa(tk["dep"]), "h2h": tk.get("h2h", []),
+                      "h2h_ozet": {k: round(v, 3) for k, v in (tk.get("h2h_ozet") or {}).items()},
+                      "form_olasilik": {k: (round(v, 4) if isinstance(v, float) else v) for k, v in (fo or {}).items()} or None}
+    if not fo:
+        return
+
+    def ms_uyum(ad):
+        if ad in ("1", "0", "2"):
+            return round(fo[ad], 4), max(("1", "0", "2"), key=lambda k: fo[k]) == ad
+        if "-" in ad:  # çifte şans
+            a, b = ad.split("-")
+            p = fo[a] + fo[b]
+            return round(p, 4), p >= 0.5
+        return None, None
+
+    ms = sonuc.get("ms")
+    if ms:
+        for x in (ms.get("secim"), ms.get("guvenli")):
+            if x:
+                x["p_form"], x["uyum_form"] = ms_uyum(x["ad"])
+    au = sonuc.get("au")
+    if au and au.get("secim") and au["secim"]["ad"].startswith("2.5"):
+        ust = au["secim"]["ad"].endswith("Üst")
+        au["secim"]["p_form"] = round(fo["ust25"] if ust else 1 - fo["ust25"], 4)
+        au["secim"]["uyum_form"] = (fo["ust25"] >= 0.5) == ust
+    kg = sonuc.get("kg")
+    if kg and kg.get("secim"):
+        var = kg["secim"]["ad"].endswith("Var")
+        kg["secim"]["p_form"] = round(fo["kg"] if var else 1 - fo["kg"], 4)
+        kg["secim"]["uyum_form"] = (fo["kg"] >= 0.5) == var
+    b = sonuc.get("banko")
+    if b:
+        ad = b.get("ad", "")
+        if b["tur"] in ("MS", "Çifte Şans"):
+            b["p_form"], b["uyum_form"] = ms_uyum(ad.replace("MS ", "").replace("ÇŞ ", ""))
+        elif ad.startswith("2.5"):
+            ust = ad.endswith("Üst")
+            b["p_form"], b["uyum_form"] = round(fo["ust25"] if ust else 1 - fo["ust25"], 4), (fo["ust25"] >= 0.5) == ust
+        elif b["tur"] == "KG":
+            var = ad.endswith("Var")
+            b["p_form"], b["uyum_form"] = round(fo["kg"] if var else 1 - fo["kg"], 4), (fo["kg"] >= 0.5) == var
+        if b.get("uyum_form") is False:
+            sonuc["banko_dusen"] = {**b, "neden": "Takım formu bu seçimle çelişiyor"}
+            del sonuc["banko"]
 
 
 def _gecmis_bagla(sonuc, g, S, bul, d):

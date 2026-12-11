@@ -20,7 +20,7 @@ async function motorKur(kok, ilerleme) {
 
 function motorCalistir(p, link, veriler) {
   const dosyalar = {};
-  for (const ad of ["nesine", "iddaa", "config"]) {
+  for (const ad of Object.keys(veriler)) {
     if (veriler[ad]) { p.FS.writeFile("/veri/" + ad + ".json", veriler[ad]); dosyalar[ad] = "/veri/" + ad + ".json"; }
   }
   const f = p.globals.get("motor").calistir;

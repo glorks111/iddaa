@@ -19,9 +19,17 @@ URLLER = {"nesine": veri.NESINE_BULTEN, "iddaa": veri.IDDAA_EVENTS, "config": ve
 
 
 def calistir(link, dosyalar_json):
-    dosyalar = json.loads(dosyalar_json)  # {"nesine": yol, "iddaa": yol, "config": yol}
-    yollar = {URLLER[k]: v for k, v in dosyalar.items()}
-    veri.GETIR = lambda url, referer=None: open(yollar[url], encoding="utf-8").read()
+    dosyalar = json.loads(dosyalar_json)  # {"nesine": yol, "iddaa": yol, "config": yol, "takim_<tür>": yol}
+    yollar = {URLLER[k]: v for k, v in dosyalar.items() if k in URLLER}
+    takim = {k[6:]: v for k, v in dosyalar.items() if k.startswith("takim_")}
+
+    def getir(url, referer=None):
+        if url in yollar:
+            return open(yollar[url], encoding="utf-8").read()
+        if "apistats.nesine.com" in url and url.rsplit("/", 1)[-1] in takim:
+            return open(takim[url.rsplit("/", 1)[-1]], encoding="utf-8").read()
+        raise KeyError(url)
+    veri.GETIR = getir
     try:
         no = veri.mac_no(link)
     except Exception as e:  # noqa: BLE001
