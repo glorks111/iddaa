@@ -61,7 +61,7 @@ function dunyaMaclari(metinler) {
       const au = sec([["BFE>2.5", "BFE<2.5"], ["P>2.5", "P<2.5"]], ["Avg>2.5", "Avg<2.5"]);
       if (!ms) continue;
       out.push({
-        tarih, ev, dep, lig: r.Div || [r.Country, r.League].filter(Boolean).join(" "),
+        tarih, ev, dep, lig: r.Div || [r.Country, r.League].filter(Boolean).join(" "), anahtar: `${r.Date}|${ev.trim()}|${dep.trim()}`,
         ms, au,
         ort: _ilk(r, [["AvgH", "AvgD", "AvgA"]]), enYuksek: _ilk(r, [["MaxH", "MaxD", "MaxA"]]),
       });
@@ -160,3 +160,10 @@ function dunyaKarsilastir(mac, d) {
 }
 
 if (typeof module !== "undefined") module.exports = { csvOku, dunyaMaclari, takimBenzer, dunyaEslestir, dunyaKarsilastir };
+
+// Kambi (Unibet vb.) sade listesi (sunucudaki avrupa.json) -> dunyaMaclari biçimi
+function avrupaMaclari(j) {
+  return ((j && j.maclar) || []).map((x) => ({ tarih: x.tarih, ev: x.ev, dep: x.dep, lig: x.lig, anahtar: x.anahtar,
+    ms: { p: x.ms, kaynak: "Kambi" }, au: x.au ? { p: x.au, kaynak: "Kambi" } : null }));
+}
+if (typeof module !== "undefined") module.exports.avrupaMaclari = avrupaMaclari;

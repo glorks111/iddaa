@@ -86,6 +86,38 @@ def dunya_ozet(metinler):
     return out
 
 
+def kambi_ozet(ham):
+    """Kambi oran servisi (Unibet vb. Avrupa bürolarının ortak altyapısı) -> sade liste.
+    Tarih Türkiye saatine göre (UTC+3); e-spor maçları atılır."""
+    out = []
+    for e in (ham or {}).get("events") or []:
+        ev = e.get("event") or {}
+        yol = [p.get("englishName", "") for p in ev.get("path") or []]
+        if any("Esports" in y for y in yol) or not ev.get("homeName") or not ev.get("start"):
+            continue
+        ms = au = None
+        for b in e.get("betOffers") or []:
+            etiket = (b.get("criterion") or {}).get("englishLabel")
+            oc = b.get("outcomes") or []
+            if etiket == "Full Time" and len(oc) == 3:
+                ms = [(o.get("odds") or 0) / 1000 for o in oc]
+            elif etiket == "Total Goals":
+                ust = next((o for o in oc if o.get("line") == 2500 and o.get("type") == "OT_OVER"), None)
+                alt = next((o for o in oc if o.get("line") == 2500 and o.get("type") == "OT_UNDER"), None)
+                if ust and alt:
+                    au = [ust.get("odds", 0) / 1000, alt.get("odds", 0) / 1000]
+        p = _adil([x if x > 1.0001 else None for x in ms]) if ms else None
+        if not p:
+            continue
+        t = time.gmtime(calendar.timegm(time.strptime(ev["start"][:19], "%Y-%m-%dT%H:%M:%S")) + 3 * 3600)
+        tarih = time.strftime("%d.%m.%Y", t)
+        out.append({"tarih": tarih, "saat": time.strftime("%H:%M", t), "ev": ev["homeName"], "dep": ev["awayName"],
+                    "lig": " / ".join(yol[1:3]), "ms": p,
+                    "au": _adil([x if x > 1.0001 else None for x in au]) if au else None,
+                    "anahtar": f"K|{tarih}|{ev['homeName']}|{ev['awayName']}"})
+    return out
+
+
 def _yaz(yol, veri):
     os.makedirs(os.path.dirname(yol), exist_ok=True)
     with gzip.open(yol, "wt", encoding="utf-8") as f:
@@ -148,6 +180,21 @@ def main():
         except OSError:
             pass
     d = dunya_ozet(metinler)
+    kambi_yol = os.path.join(dizin, "kambi_ham.json")
+    if os.path.exists(kambi_yol):
+        try:
+            with open(kambi_yol, encoding="utf-8") as f:
+                k = kambi_ozet(json.load(f))
+            if k:
+                with open(os.path.join(dizin, "avrupa.json"), "w", encoding="utf-8") as f:
+                    json.dump({"zaman": int(simdi), "kaynak": "Kambi (Unibet)", "maclar": k}, f, ensure_ascii=False,
+                              separators=(",", ":"))
+                for x in k:
+                    d[x["anahtar"]] = {"ms": x["ms"], "au": x["au"]}
+            print("kambi maç:", len(k))
+        except Exception as e:  # noqa: BLE001
+            print("kambi okunamadı:", e)
+        os.remove(kambi_yol)
     if d:
         _yaz(os.path.join(dizin, "dunya", ad + ".json.gz"), d)
     print("dünya maç:", len(d))

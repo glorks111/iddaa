@@ -140,15 +140,15 @@ function hareket(no) {
 }
 
 // ================================================================ dünya piyasası (football-data.co.uk, ücretsiz)
-const DUNYA_ANAHTAR = "dunya_v1";
-const Dunya = { maclar: null, zaman: 0, es: {}, hata: null, yukleniyor: false };
+const DUNYA_ANAHTAR = "dunya_v2";
+const Dunya = { maclar: null, avrupa: [], zaman: 0, es: {}, hata: null, yukleniyor: false };
 
 async function dunyaYukle(zorla) {
   if (Dunya.yukleniyor) return;
   try {
     const k = JSON.parse(localStorage.getItem(DUNYA_ANAHTAR) || "null");
     if (k && !k.alindi) k.alindi = k.zaman;
-    if (!zorla && k && Date.now() - k.alindi < 3 * 3600000) { Dunya.maclar = k.maclar; Dunya.zaman = k.zaman; return; }
+    if (!zorla && k && Date.now() - k.alindi < 2 * 3600000) { Dunya.maclar = k.maclar; Dunya.avrupa = k.avrupa || []; Dunya.zaman = k.zaman; return; }
   } catch (e) { /* yeniden indir */ }
   Dunya.yukleniyor = true; Dunya.hata = null;
   try {
@@ -163,14 +163,19 @@ async function dunyaYukle(zorla) {
       metinler = await Promise.all(DUNYA_DOSYA.map((f) => indir(DUNYA_SITE + f, false)));
     }
     const maclar = metinler.some(Boolean) ? dunyaMaclari(metinler) : [];
-    if (!maclar.length) {
+    // Avrupa büroları (Kambi): yalnız GitHub kopyasında (bugün + yarın, ~60 ülke)
+    const av = await indir(DUNYA_AYNA + "avrupa.json", false);
+    let avrupa = [];
+    try { avrupa = av ? avrupaMaclari(JSON.parse(av)) : []; } catch (e) { avrupa = []; }
+    Dunya.avrupa = avrupa;
+    if (!maclar.length && !avrupa.length) {
       Dunya.hata = "Dünya oranları indirilemedi (GitHub ve football-data.co.uk). İnternet bağlantını kontrol edip ↻ Yenile'ye bas.";
       return;
     }
     Dunya.maclar = maclar;
     Dunya.zaman = zaman || Date.now();
     console.log("dünya oranları: " + maclar.length + " maç, kaynak " + kaynak);
-    try { localStorage.setItem(DUNYA_ANAHTAR, JSON.stringify({ alindi: Date.now(), zaman: Dunya.zaman, maclar })); } catch (e) { /* yer yok */ }
+    try { localStorage.setItem(DUNYA_ANAHTAR, JSON.stringify({ alindi: Date.now(), zaman: Dunya.zaman, maclar, avrupa })); } catch (e) { /* yer yok */ }
   } finally {
     Dunya.yukleniyor = false;
   }
@@ -180,7 +185,8 @@ function dunyaEsle() {
   Dunya.es = {};
   if (!Dunya.maclar || !Bulten.veri) return;
   for (const m of Bulten.veri) {
-    const d = dunyaEslestir(m, Dunya.maclar);
+    // önce Betfair borsası / büro ortalaması (daha keskin), yoksa Avrupa bürosu (Kambi)
+    const d = dunyaEslestir(m, Dunya.maclar) || dunyaEslestir(m, Dunya.avrupa || []);
     if (d) Dunya.es[m.no] = { d, k: dunyaKarsilastir(m, d) };
   }
 }
@@ -204,9 +210,9 @@ function dunyaBolum(no) {
   const e = Dunya.es[no];
   if (!e) {
     return Dunya.maclar ? `<div class="tahmin dunya"><div class="tahmin-ust"><span class="tahmin-ad">🌍 Dünya piyasası</span></div>
-      <div class="ek" style="margin-top:0">Bu maç ücretsiz dünya oran dosyasında yok (yalnız 38 büyük/orta lig, haftada ~2 güncelleme).</div></div>` : "";
+      <div class="ek" style="margin-top:0">Bu maç Avrupa oran kaynaklarında bulunamadı (Avrupa bürosu verisi yalnız bugün ve yarının maçlarını kapsar).</div></div>` : "";
   }
-  const kay = e.d.ms.kaynak === "BFE" ? "Betfair borsası" : e.d.ms.kaynak === "PS" ? "Pinnacle" : "dünya bürolarının ortalaması";
+  const kay = e.d.ms.kaynak === "BFE" ? "Betfair borsası" : e.d.ms.kaynak === "PS" ? "Pinnacle" : e.d.ms.kaynak === "Kambi" ? "Avrupa bürosu (Unibet/Kambi)" : "dünya bürolarının ortalaması";
   const satir = (x) => `<div class="dunya-satir ${x.deger >= DUNYA_DEGER_ESIK ? "iyi" : x.deger <= -0.1 ? "kotu" : ""}">
     <span>${esc(x.ad)}</span><b>${oran(x.nesine)}</b><i>${oran(x.adil)}</i><small>${yuzde(x.p)}</small>
     <em>${x.deger >= 0 ? "+" : "−"}%${Math.abs(Math.round(x.deger * 100))}</em></div>`;
@@ -216,7 +222,7 @@ function dunyaBolum(no) {
     ${e.k.map(satir).join("")}
     ${iyi.length ? `<div class="ipucu">💎 <b>${iyi.map((x) => esc(x.ad)).join(", ")}</b>: Nesine dünya piyasasının adil oranından daha yüksek veriyor. Gerçek fırsat budur; ama oranlar ${zamanYazi(Dunya.zaman)} tarihli dosyadan, o zamandan beri değişmiş olabilir.</div>`
       : '<div class="ek">Nesine bu maçta dünya piyasasından cömert değil (kâr payı yüzünden normal durum bu).</div>'}
-    <div class="ek soluk">Eşleşen maç: ${esc(e.d.ev)} - ${esc(e.d.dep)} (${esc(e.d.tarih)}). Kaynak football-data.co.uk ücretsiz dosyası; haftada ~2 kez güncellenir, canlı değildir.</div></div>`;
+    <div class="ek soluk">Eşleşen maç: ${esc(e.d.ev)} - ${esc(e.d.dep)} (${esc(e.d.tarih)}). ${e.d.ms.kaynak === "Kambi" ? "Kaynak: Kambi oran servisi (Unibet vb.), sunucu 2 saatte bir alır." : "Kaynak: football-data.co.uk ücretsiz dosyası; haftada ~2 kez güncellenir, canlı değildir."}</div></div>`;
 }
 
 // ================================================================ şüphe radarı
@@ -244,7 +250,7 @@ function _adil3(o) {
 function dunyaGecmis(d) {
   const r = Radar.veri && Radar.veri.dunya;
   if (!r || !d) return null;
-  return r[`${d.tarih.replace(/\./g, "/")}|${d.ev}|${d.dep}`] || null;
+  return r[d.anahtar || `${d.tarih.replace(/\./g, "/")}|${d.ev}|${d.dep}`] || null;
 }
 
 const SUPHE_ORTA = 30, SUPHE_YUKSEK = 60;
@@ -260,9 +266,11 @@ function supheAnaliz(no) {
   const pn = _adil3(m.ms);
   // 1) Türk–Avrupa ayrışması: Nesine bir sonuca Avrupa'dan belirgin yüksek ihtimal veriyor (oranı daha düşük)
   if (e && pn) {
+    // Kambi tek büro (Unibet, marj ~%11): yanlış alarm olmasın diye eşik daha yüksek
+    const esik = e.d.ms.kaynak === "Kambi" ? 0.07 : 0.05;
     pn.forEach((p, i) => {
       const f = p - e.d.ms.p[i];
-      if (f >= 0.05) ekle(Math.min(40, f * 400), `Türk–Avrupa ayrışması: ${adlar[i]}`,
+      if (f >= esik) ekle(Math.min(40, (f - esik + 0.05) * 400), `Türk–Avrupa ayrışması: ${adlar[i]}`,
         `Nesine ${adlar[i]} sonucuna %${Math.round(p * 100)} ihtimal veriyor, Avrupa %${Math.round(e.d.ms.p[i] * 100)}. Türkiye'de bu sonuca para giriyor olabilir.`);
     });
   }
