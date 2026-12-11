@@ -431,6 +431,8 @@ function ozetHtml(r) {
   const t = an.tarama || {};
   const top = (t.ikili || 0) + (t.uclu || 0) + (t.dortlu || 0);
   h.push(`<div class="tarama-bandi">⚡ <b>${m.oran}</b> oran · <b>${m.pazar}</b> pazar · <b>${top >= 1e6 ? (top / 1e6).toFixed(1).replace(".", ",") + " milyon" : top.toLocaleString("tr")}</b> kombinasyon çapraz tarandı · oranlar ${zamanYazi(r.zaman)}</div>`);
+  const na = anomaliSay(an);
+  h.push(`<button class="anomali-cip${na ? "" : " yok"}" onclick="document.getElementById('anomaliler').scrollIntoView({behavior:'smooth'})">${na ? `🚨 <b>${na}</b> anomali bulundu · görmek için dokun ↓` : "✓ Bu maçta anomali yok · ayrıntı ↓"}</button>`);
 
   const gn = o.gecmis ? o.gecmis.n : null;
   h.push('<div class="bolum-bas">⭐ Beş tahmin</div>');
@@ -483,9 +485,16 @@ function ozetHtml(r) {
       ${s.liste.filter((x) => x.en_iyi).slice(0, 2).map((x) => `<div class="ipucu">💡 ${esc(x.skor)} için skor pazarı ${oran(x.oran)}, ama <b>${oran(x.en_iyi)}</b> veren yer: ${esc(x.en_iyi_yer)}</div>`).join("")}</div>`);
   }
 
+  h.push(anomaliBolum(an));
   if (o.takim) h.push(takimBolum(o.takim));
   if (o.gecmis) h.push(gecmisBolum(o));
-  h.push('<div class="bolum-bas">🚨 Yakalanan anomaliler</div>');
+  return h.join("");
+}
+
+function anomaliBolum(an) {
+  const h = [];
+  h.push('<div class="bolum-bas" id="anomaliler">🚨 Yakalanan anomaliler</div>');
+  h.push('<div class="anomali-aciklama">Anomali = sitenin kendi oranlarının birbirini tutmadığı yer. <b style="color:var(--kirmizi)">Kırmızı</b>: aynı sonuç farklı pazarlarda farklı fiyatta (yeşil oran en iyisi). <b style="color:var(--yesil)">Yeşil</b>: olasılığına göre fiyatı cömert. <b style="color:var(--mor)">Mor</b>: yüksek oranlı sürpriz. Anomali kazanç garantisi değildir.</div>');
   h.push(`<div class="ozet-kutular">
     <div><b>${an.mantik_sayisi || 0}</b><small>mantık hatası</small></div>
     <div><b>${an.arbitraj_sayisi || 0}</b><small>arbitraj</small></div></div>`);
@@ -507,7 +516,12 @@ function ozetHtml(r) {
   for (const x of an.mantik || []) {
     h.push(`<div class="anomali"><div class="a-ust">Mantık hatası</div><div class="a-alt">${esc(x)}</div></div>`);
   }
+  if (!anomaliSay(an)) h.push('<div class="anomali yok"><div class="a-alt">Bu maçta site kendi oranları arasında belirgin bir tutarsızlık bırakmamış. Anomali her maçta çıkmaz; listede başka maçlara bak.</div></div>');
   return h.join("");
+}
+
+function anomaliSay(an) {
+  return (an.ayni || []).length + (an.deger || []).length + (an.surpriz || []).length + (an.mantik || []).length;
 }
 
 function takimBolum(t) {
