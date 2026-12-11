@@ -104,3 +104,13 @@ Geri test (2023 sonrası 4000 maç): uyumlu tahminler MS favoride %52.6, 2.5 A/�
 
 > Model oranların kendisinden türetilir: sitenin bilmediği bilgiyi bilmez. Anomali = sitenin kendi içinde
 > tutarsız olduğu yer; kesin sonuç değildir.
+
+
+## Şüphe radarı ve oran verisi
+`.github/workflows/dunya.yml` her 2 saatte `veri` dalını günceller (tek commit, 60 gün saklama):
+football-data.co.uk yaklaşan maç oranları (`fixtures.csv`, `new_league_fixtures.csv`), Nesine bülteni ve dünya
+oranlarının anlık görüntüleri (`nesine/`, `dunya/`) ve `radar.json` (`tools/radar_derle.py`: her maçın sunucuda ilk
+görülen oranları, dünya için ilk/son olasılıklar). Uygulama bunları raw.githubusercontent.com'dan okur.
+Şüphe puanı (`supheAnaliz`, uygulama.js): Türk–Avrupa ayrışması (Nesine olasılığı Avrupa'dan 5+ puan yüksek),
+yalnız Nesine'de düşüş (Avrupa'da değişmeden), ters İY/MS (1/2, 2/1) düşüşü, birden çok pazarda düşüş, az pazarlı
+maç, maça az kalması. Kanıt değildir; görüntüler biriktikçe sonuçlarla sınanacak.

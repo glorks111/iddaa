@@ -62,11 +62,12 @@ function maclariCikar(j) {
   for (const e of sg.EA || []) {
     if (e.TYPE !== 1 || !e.MA || !e.MA.length) continue;
     if (e.ESD && e.ESD < simdi) continue;
-    let ms = null, au = null, kg = null, mbs = null;
+    let ms = null, au = null, kg = null, mbs = null, iyms = null;
     for (const m of e.MA) {
       if (m.MST === 1 && !ms) { ms = m.OCA; mbs = m.MBS; }
       else if (m.MST === 101 && m.SOV === 2.5) au = m.OCA;
       else if (m.MST === 89 && !kg) kg = m.OCA;
+      else if (m.MST === 90 && !iyms) iyms = m.OCA;
     }
     const o = (arr, n) => { const x = (arr || []).find((k) => k.N === n); return x ? x.O : null; };
     const lig = ligler[e.LC] || {};
@@ -74,6 +75,7 @@ function maclariCikar(j) {
       no: e.C, ev: e.HN, dep: e.AN, gun: e.D, gunAd: e.DAY, saat: e.T, esd: e.ESD || 0,
       lig: lig.N || "Diğer", cc: lig.CC, so: lig.SO || 99999, pazar: e.MA.length, mbs,
       ms: [o(ms, 1), o(ms, 2), o(ms, 3)], alt: o(au, 1), ust: o(au, 2), kgVar: o(kg, 1), kgYok: o(kg, 2),
+      iy12: o(iyms, 3), iy21: o(iyms, 7),
     });
   }
   maclar.sort((a, b) => a.esd - b.esd || a.so - b.so);
@@ -85,7 +87,7 @@ function maclariCikar(j) {
 // Nesine bülteni açılış oranı vermez: uygulama her maçın oranlarını İLK GÖRDÜĞÜ anda telefona kaydeder ve
 // sonraki her bülten yüklemesinde güncel oranla karşılaştırır. Sert düşüş = o sonuca para girmiş / bilgi gelmiş.
 const TAKIP_ANAHTAR = "oranTakip_v1";
-const TAKIP_ADLAR = ["MS 1", "MS X", "MS 2", "2.5 Alt", "2.5 Üst", "KG Var", "KG Yok"];
+const TAKIP_ADLAR = ["MS 1", "MS X", "MS 2", "2.5 Alt", "2.5 Üst", "KG Var", "KG Yok", "İY/MS 1/2", "İY/MS 2/1"];
 const DUSUS_ESIK = 0.08;          // %8 ve üstü düşüş işaretlenir
 const DUSUS_SERT = 0.15;          // %15 ve üstü "sert"
 const Takip = { veri: null };
@@ -96,7 +98,7 @@ function takipOku() {
   return Takip.veri;
 }
 
-function oranlar7(m) { return [m.ms[0], m.ms[1], m.ms[2], m.alt, m.ust, m.kgVar, m.kgYok]; }
+function oranlar7(m) { return [m.ms[0], m.ms[1], m.ms[2], m.alt, m.ust, m.kgVar, m.kgYok, m.iy12, m.iy21]; }
 
 function oranKaydet(maclar) {
   const t = takipOku(), simdi = Date.now(), var_ = {};
@@ -107,17 +109,27 @@ function oranKaydet(maclar) {
     const k = t[m.no];
     if (!k) { t[m.no] = { t0: simdi, a: o, s: o, ts: simdi, esd: m.esd }; continue; }
     // ilk kayıtta olmayan pazar sonradan açıldıysa açılış değeri olarak onu al
-    k.a = k.a.map((x, i) => x || o[i]);
+    k.a = o.map((x, i) => k.a[i] || x);
     k.s = o; k.ts = simdi; k.esd = m.esd;
   }
   for (const no in t) if ((t[no].esd || 0) < simdi - 6 * 3600000 && !var_[no]) delete t[no];
   try { localStorage.setItem(TAKIP_ANAHTAR, JSON.stringify(t)); } catch (e) { /* yer yoksa geç */ }
 }
 
+// sunucunun (GitHub, 2 saatte bir) gördüğü ilk oranlar: uygulama açılmamış olsa da açılış bilinir
+function sunucuAcilis(no) {
+  const r = Radar.veri && Radar.veri.nesine && Radar.veri.nesine[no];
+  if (!r) return null;
+  const o = r.ilk.o, ms = o.ms || [], au = o.au || [], kg = o.kg || [], iy = o.iyms || [];
+  return { t0: r.ilk.z * 1000, a: [ms[0], ms[1], ms[2], au[0], au[1], kg[0], kg[1], iy[2], iy[6]] };
+}
+
 // maçın en büyük oran düşüşü: {ad, ilk, simdi, dusus, saat} ya da null
 function hareket(no) {
-  const k = takipOku()[no];
-  if (!k) return null;
+  const yerel = takipOku()[no], sun = sunucuAcilis(no);
+  if (!yerel) return null;
+  let k = yerel;
+  if (sun && sun.t0 < yerel.t0) k = { t0: sun.t0, a: sun.a.map((x, i) => x || yerel.a[i]), s: yerel.s, ts: yerel.ts };
   const liste = [];
   k.a.forEach((a, i) => {
     const s = k.s[i];
@@ -207,11 +219,111 @@ function dunyaBolum(no) {
     <div class="ek soluk">Eşleşen maç: ${esc(e.d.ev)} - ${esc(e.d.dep)} (${esc(e.d.tarih)}). Kaynak football-data.co.uk ücretsiz dosyası; haftada ~2 kez güncellenir, canlı değildir.</div></div>`;
 }
 
+// ================================================================ şüphe radarı
+const RADAR_ANAHTAR = "radar_v1";
+const Radar = { veri: null, zaman: 0 };
+
+async function radarYukle(zorla) {
+  try {
+    const k = JSON.parse(localStorage.getItem(RADAR_ANAHTAR) || "null");
+    if (!zorla && k && Date.now() - k.alindi < 3600000) { Radar.veri = k.veri; return; }
+  } catch (e) { /* yeniden indir */ }
+  const t = await indir(DUNYA_AYNA + "radar.json", false);
+  if (!t) return;
+  try { Radar.veri = JSON.parse(t); } catch (e) { return; }
+  try { localStorage.setItem(RADAR_ANAHTAR, JSON.stringify({ alindi: Date.now(), veri: Radar.veri })); } catch (e) { /* yer yok */ }
+}
+
+function _adil3(o) {
+  if (!o || o.some((x) => !x)) return null;
+  const t = o.reduce((a, x) => a + 1 / x, 0);
+  return o.map((x) => 1 / x / t);
+}
+
+// Avrupa'nın aynı maçtaki ilk ve son olasılıkları (sunucu görüntülerinden)
+function dunyaGecmis(d) {
+  const r = Radar.veri && Radar.veri.dunya;
+  if (!r || !d) return null;
+  return r[`${d.tarih.replace(/\./g, "/")}|${d.ev}|${d.dep}`] || null;
+}
+
+const SUPHE_ORTA = 30, SUPHE_YUKSEK = 60;
+
+// Şüphe puanı (0-100) ve sinyaller. Kanıt değildir: "para garip hareket ediyor" demektir.
+function supheAnaliz(no) {
+  const m = (Bulten.veri || []).find((x) => String(x.no) === String(no));
+  if (!m) return null;
+  const sin = [];
+  const ekle = (puan, baslik, metin) => sin.push({ puan: Math.round(puan), baslik, metin });
+  const adlar = ["1", "X", "2"];
+  const e = Dunya.es[m.no];
+  const pn = _adil3(m.ms);
+  // 1) Türk–Avrupa ayrışması: Nesine bir sonuca Avrupa'dan belirgin yüksek ihtimal veriyor (oranı daha düşük)
+  if (e && pn) {
+    pn.forEach((p, i) => {
+      const f = p - e.d.ms.p[i];
+      if (f >= 0.05) ekle(Math.min(40, f * 400), `Türk–Avrupa ayrışması: ${adlar[i]}`,
+        `Nesine ${adlar[i]} sonucuna %${Math.round(p * 100)} ihtimal veriyor, Avrupa %${Math.round(e.d.ms.p[i] * 100)}. Türkiye'de bu sonuca para giriyor olabilir.`);
+    });
+  }
+  // 2) Tek piyasada düşüş: Nesine'de düştü, Avrupa'da kıpırdamadı
+  const h = hareket(m.no);
+  const dg = e ? dunyaGecmis(e.d) : null;
+  const dus = {};
+  if (h) for (const x of h.liste) dus[x.ad] = x.dusus;
+  adlar.forEach((a, i) => {
+    const d = dus["MS " + a] || 0;
+    if (d < 0.10) return;
+    const pw0 = dg && dg.ilk.o.ms ? dg.ilk.o.ms[i] : null, pw1 = dg && dg.son.o.ms ? dg.son.o.ms[i] : null;
+    if (pw0 != null && pw1 != null && dg.son.z > dg.ilk.z) {
+      const dp = pw1 - pw0;
+      if (dp < 0.02) ekle(Math.min(40, d * 200), `Sadece Türkiye'de düştü: ${a}`,
+        `Nesine'de ${a} oranı %${Math.round(d * 100)} düştü, Avrupa'da bu sonucun ihtimali ${dp >= 0 ? "neredeyse değişmedi" : "tersine azaldı"} (%${Math.round(pw0 * 100)} → %${Math.round(pw1 * 100)}). Türkiye'ye özel para ya da bilgi.`);
+      else ekle(5, `Her yerde düştü: ${a}`, `Nesine'de %${Math.round(d * 100)} düştü, Avrupa'da da ihtimal arttı (%${Math.round(pw0 * 100)} → %${Math.round(pw1 * 100)}): muhtemelen herkesin bildiği bir haber (sakatlık, kadro).`);
+    } else {
+      ekle(Math.min(20, d * 100), `Nesine'de düştü: ${a}`, `Nesine'de ${a} oranı %${Math.round(d * 100)} düştü. Avrupa'nın hareketi bilinmiyor (maç dünya dosyasında yok ya da henüz tek görüntü var).`);
+    }
+  });
+  // 3) Ters İY/MS: şike vakalarında sık oynanan 1/2 ve 2/1
+  for (const ad of ["İY/MS 1/2", "İY/MS 2/1"]) {
+    const d = dus[ad] || 0;
+    if (d >= 0.15) ekle(Math.min(35, d * 150), `Ters İY/MS düştü: ${ad.slice(6)}`,
+      `${ad} oranı %${Math.round(d * 100)} düştü. "İlk yarı geride, maç sonu önde" bahisleri Türkiye'deki şike soruşturmalarında en sık geçen bahislerdendir.`);
+  }
+  // 4) Birden çok pazarda aynı anda düşüş
+  const pazar = new Set();
+  if (h) for (const x of h.liste) if (x.dusus >= DUSUS_ESIK) pazar.add(x.ad.split(" ")[0] === "MS" ? "MS" : x.ad.startsWith("İY") ? "İY" : x.ad.includes("KG") ? "KG" : "AU");
+  if (pazar.size >= 2 && sin.length) ekle(10, "Birden çok pazar", `Aynı maçta ${pazar.size} farklı pazarda %${Math.round(DUSUS_ESIK * 100)}+ düşüş var.`);
+  if (sin.length) {
+    if (m.pazar < 40) ekle(10, "Alt lig / az pazarlı maç", `Bu maçta yalnız ${m.pazar} pazar var; az izlenen maçlarda oranla oynamak kolaydır.`);
+    const kalan = (m.esd - Date.now()) / 3600000;
+    if (kalan > 0 && kalan < 6 && h && h.en) ekle(10, "Maça az kaldı", `Maça ${Math.max(1, Math.round(kalan))} saat kala hareket var.`);
+  }
+  const puan = Math.min(100, sin.reduce((a, x) => a + x.puan, 0));
+  return { puan, sinyaller: sin.sort((a, b) => b.puan - a.puan), seviye: puan >= SUPHE_YUKSEK ? "yuksek" : puan >= SUPHE_ORTA ? "orta" : puan > 0 ? "dusuk" : "yok" };
+}
+
+function supheRozet(no) {
+  const a = supheAnaliz(no);
+  if (!a || a.puan < SUPHE_ORTA) return "";
+  return `<div class="dusus-rozet suphe ${a.seviye}">🕵️ Şüphe ${a.puan} · ${esc(a.sinyaller[0].baslik)}</div>`;
+}
+
+function supheBolum(no) {
+  const a = supheAnaliz(no);
+  if (!a) return "";
+  const ad = { yuksek: "Yüksek", orta: "Orta", dusuk: "Düşük", yok: "Yok" }[a.seviye];
+  return `<div class="tahmin suphe-kart ${a.seviye}"><div class="tahmin-ust"><span class="tahmin-ad">🕵️ Şüphe radarı</span><span class="suphe-puan ${a.seviye}">${a.puan} · ${ad}</span></div>
+    ${a.sinyaller.length ? a.sinyaller.map((x) => `<div class="suphe-satir"><div><b>${esc(x.baslik)}</b><em>+${x.puan}</em></div><span>${esc(x.metin)}</span></div>`).join("")
+      : '<div class="ek" style="margin-top:0">Bu maçta şüpheli oran hareketi yok: Nesine ile Avrupa uyumlu, ani düşüş yok.</div>'}
+    <div class="ek soluk">Radar "şike var" demez; "para garip hareket ediyor" der. Çoğu işaret masumdur (sakatlık, kadro, kalabalık oyuncu eğilimi). Şikeli olduğu bilinen maça bahis oynamak suçtur. Radarın isabeti, sunucuda biriken verilerle birkaç hafta sonra ölçülecek.</div></div>`;
+}
+
 function dususRozet(no) {
   const h = hareket(no);
   if (!h || !h.en) return "";
   const x = h.en;
-  const kisa = x.ad.replace("MS ", "").replace("2.5 ", "").replace("KG Var", "KG V").replace("KG Yok", "KG Y");
+  const kisa = x.ad.startsWith("MS ") ? x.ad.slice(3) : x.ad.replace("2.5 ", "").replace("KG Var", "KG V").replace("KG Yok", "KG Y");
   return `<div class="dusus-rozet ${x.dusus >= DUSUS_SERT ? "sert" : ""}">${x.dusus >= DUSUS_SERT ? "🚨" : "📉"} ${esc(kisa)}: ${oran(x.ilk)}→${oran(x.simdi)} −%${Math.round(x.dusus * 100)}</div>`;
 }
 
@@ -286,7 +398,7 @@ const Motor = {
 
 // ================================================================ maç listesi
 // bültendeki BÜTÜN maçlar listelenir (pazar sayısına göre filtre yok)
-const Liste = { gun: null, ara: "", dusen: false, deger: false };
+const Liste = { gun: null, ara: "", mod: null };
 
 function macKart(m, ekRozet) {
   const derin = m.pazar >= DERIN_PAZAR;
@@ -297,7 +409,7 @@ function macKart(m, ekRozet) {
   return `<div class="mac" data-no="${m.no}">
     <span class="derin${derin ? "" : " az"}">${m.pazar} PAZAR</span>
     <div class="saat"><b>${esc(m.saat)}</b><small>MBS ${esc(m.mbs || "-")}</small></div>
-    <div class="takimlar"><div>${esc(m.ev)}</div><div>${esc(m.dep)}</div><small>${esc(alt.join(" · ") || m.pazar + " pazar")}</small>${dususRozet(m.no)}${ekRozet || degerRozet(m.no)}</div>
+    <div class="takimlar"><div>${esc(m.ev)}</div><div>${esc(m.dep)}</div><small>${esc(alt.join(" · ") || m.pazar + " pazar")}</small>${supheRozet(m.no)}${dususRozet(m.no)}${ekRozet || degerRozet(m.no)}</div>
     <div class="oranlar">${ms}</div>
   </div>`;
 }
@@ -322,17 +434,23 @@ function listeCiz() {
     return `<button class="gun ${g === Liste.gun ? "secili" : ""}" data-gun="${g}"><b>${esc(gunEtiket(g, gunAd[g]))}</b><small>${g.slice(0, 5)} · ${sayi} maç</small></button>`;
   }).join("");
   const ara = Liste.ara.toLocaleLowerCase("tr");
-  let secili = maclar.filter((m) => (ara || Liste.dusen || Liste.deger ? true : m.gun === Liste.gun) &&
+  let secili = maclar.filter((m) => (ara || Liste.mod ? true : m.gun === Liste.gun) &&
     (!ara || (m.ev + " " + m.dep + " " + m.lig).toLocaleLowerCase("tr").includes(ara)));
   const dusenSayi = maclar.filter((m) => { const h = hareket(m.no); return h && h.en; }).length;
-  $("dusenBtn").textContent = Liste.dusen ? "✕ Tüm maçlar" : `📉 Oranı düşenler (${dusenSayi})`;
-  $("dusenBtn").classList.toggle("acik", Liste.dusen);
   const degerSayi = maclar.filter((m) => enDeger(m.no)).length;
-  $("degerBtn").textContent = Liste.deger ? "✕ Tüm maçlar" : `💎 Dünyadan cömert (${Dunya.maclar ? degerSayi : Dunya.hata ? "!" : "…"})`;
-  $("degerBtn").classList.toggle("acik", Liste.deger);
-  $("degerBtn").hidden = Liste.dusen;
-  $("dusenBtn").hidden = Liste.deger;
-  if (Liste.deger) {
+  const supheSayi = maclar.filter((m) => { const x = supheAnaliz(m.no); return x && x.puan >= SUPHE_ORTA; }).length;
+  const dugme = (id, mod, yazi) => { $(id).textContent = Liste.mod === mod ? "✕ Tümü" : yazi; $(id).classList.toggle("acik", Liste.mod === mod); };
+  dugme("supheBtn", "suphe", `🕵️ Şüpheli (${supheSayi})`);
+  dugme("dusenBtn", "dusen", `📉 Düşenler (${dusenSayi})`);
+  dugme("degerBtn", "deger", `💎 Cömert (${Dunya.maclar ? degerSayi : Dunya.hata ? "!" : "…"})`);
+  if (Liste.mod === "suphe") {
+    const liste = secili.map((m) => ({ m, a: supheAnaliz(m.no) })).filter((x) => x.a && x.a.puan >= SUPHE_ORTA).sort((x, y) => y.a.puan - x.a.puan);
+    $("maclar").innerHTML = liste.length ? `<div class="lig"><div class="lig-baslik">🕵️ Şüpheli oran hareketi · puana göre</div>${liste.map((x) => macKart(x.m)).join("")}</div>`
+      : `<p class="bilgi">Şu an şüphe puanı ${SUPHE_ORTA}+ olan maç yok. Radar Nesine'deki düşüşleri ve Avrupa ile ayrışmayı izler; sunucu her 2 saatte oranları kaydeder, gün içinde tekrar bak.</p>`;
+    $("bultenDurum").textContent = `Şüphe radarı · ${Radar.veri ? "sunucu verisi " + zamanYazi(Radar.veri.olusturma * 1000) : "sunucu verisi yok, yalnız telefon kaydı"}`;
+    return;
+  }
+  if (Liste.mod === "deger") {
     secili = secili.filter((m) => enDeger(m.no)).sort((a, b) => enDeger(b.no).deger - enDeger(a.no).deger);
     let yakin = "";
     if (!secili.length && Dunya.maclar) {
@@ -347,7 +465,7 @@ function listeCiz() {
     $("bultenDurum").textContent = `Dünya piyasası · ${Object.keys(Dunya.es).length} maç eşleşti · ${Dunya.zaman ? "oranlar " + zamanYazi(Dunya.zaman) : Dunya.hata ? "indirilemedi" : "yükleniyor"}`;
     return;
   }
-  if (Liste.dusen) {
+  if (Liste.mod === "dusen") {
     secili = secili.filter((m) => { const h = hareket(m.no); return h && h.en; })
       .sort((a, b) => hareket(b.no).en.dusus - hareket(a.no).en.dusus);
     $("maclar").innerHTML = secili.length ? `<div class="lig"><div class="lig-baslik">📉 Oranı en çok düşenler · ilk görüldüğü andan bu yana</div>${secili.map((m) => macKart(m)).join("")}</div>`
@@ -377,6 +495,7 @@ async function listeYukle(zorla) {
     await bultenAl(zorla ? 0 : 60);
     dunyaEsle();
     listeCiz();
+    if (!Radar.veri || zorla) radarYukle(zorla).then(() => listeCiz()).catch((e) => console.log("radar: " + e.message));
     if (!Dunya.maclar || zorla) dunyaYukle(zorla).then(() => { dunyaEsle(); listeCiz(); })
       .catch((e) => { Dunya.hata = "Dünya oranları alınamadı: " + e.message; listeCiz(); });
   } catch (e) {
@@ -631,6 +750,7 @@ function ozetHtml(r) {
     h.push(`<div class="banko yok"><div class="tahmin-ad">🛡️ En sağlam seçim</div><div class="ek">Bu maçta model ve geçmişin birlikte %60'ın üstünde verdiği 1.20+ oranlı seçim yok: sıkı maç, kupona koymadan önce iki kez düşün.</div></div>`);
   }
   if (o.kaynaklar && o.kaynaklar.length) h.push(kaynakBolum(o.kaynaklar));
+  h.push(supheBolum(m.no));
   h.push(dunyaBolum(m.no));
   h.push(hareketBolum(m.no));
   if (o.fark && (o.fark.artik.length || o.fark.eksik.length)) h.push(farkBolum(o.fark));
@@ -931,8 +1051,9 @@ $("gunler").addEventListener("click", (e) => {
 });
 $("ara").addEventListener("input", () => { Liste.ara = $("ara").value.trim(); listeCiz(); });
 $("yenile").onclick = () => listeYukle(true);
-$("dusenBtn").onclick = () => { Liste.dusen = !Liste.dusen; listeCiz(); window.scrollTo({ top: 0 }); };
-$("degerBtn").onclick = () => { Liste.deger = !Liste.deger; listeCiz(); window.scrollTo({ top: 0 }); };
+for (const [id, mod] of [["supheBtn", "suphe"], ["dusenBtn", "dusen"], ["degerBtn", "deger"]]) {
+  $(id).onclick = () => { Liste.mod = Liste.mod === mod ? null : mod; listeCiz(); window.scrollTo({ top: 0 }); };
+}
 document.querySelectorAll("#altMenu button").forEach((b) => (b.onclick = () => ekranGoster(b.dataset.ekran)));
 $("gecmis").addEventListener("click", (e) => {
   if (!gecmisAcik()) return;
