@@ -103,6 +103,12 @@ public class MainActivity extends Activity {
         });
         kok.addView(w, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(kok);
+        // Android 13+: geri tuşu/hareketi OnBackInvokedCallback ile gelir (Android 16'yı hedefleyen uygulamada
+        // onBackPressed hiç çağrılmaz, sistem doğrudan uygulamadan çıkar). Sayfa geri gidebiliyorsa o karar verir.
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::geriIste);
+        }
         String link = linkAl(getIntent());
         w.loadUrl("https://" + HOST + "/index.html" + (link == null ? "" : "?link=" + Uri.encode(link)));
     }
@@ -121,9 +127,14 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    public void onBackPressed() {
+    public void onBackPressed() {  // Android 12 ve altı
+        geriIste();
+    }
+
+    void geriIste() {
         w.evaluateJavascript("window.geri ? window.geri() : false", sonuc -> {
-            if (!"true".equals(sonuc)) MainActivity.super.onBackPressed();
+            // ana ekrandaysa uygulama kapanmaz, arka plana alınır (Android'in varsayılan davranışı)
+            if (!"true".equals(sonuc)) moveTaskToBack(true);
         });
     }
 

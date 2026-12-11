@@ -7,6 +7,7 @@
         android:icon="@mipmap/ic_launcher"
         android:largeHeap="true"
         android:hardwareAccelerated="true"
+        android:enableOnBackInvokedCallback="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${admobUygulama}" />
         <!-- reklam SDK'sı açılışta kendiliğinden ölçüm başlatmasın; reklam kapalıyken hiç başlatılmaz -->

@@ -99,18 +99,41 @@ function _dice(a, b) {
   return na + nb ? 2 * ort / (na + nb) : 0;
 }
 
+// ad -> {a: sade kelimeler, A: anlamlı kelimeler, j: birleşik, b: ikililer} (eşleştirme binlerce kez çağırır: önbellek)
+const _adOnbellek = new Map();
+function _adBilgi(x) {
+  let r = _adOnbellek.get(x);
+  if (r) return r;
+  const a = _sade(x);
+  const g = a.filter((t) => !_GEREKSIZ.has(t) && t.length > 1);
+  const A = g.length ? g : a;
+  const j = A.join("");
+  r = { a, A, j, b: _ikililer(j), kb: A.map((t) => (t.length >= 4 ? _ikililer(t) : null)) };
+  if (_adOnbellek.size > 20000) _adOnbellek.clear();
+  _adOnbellek.set(x, r);
+  return r;
+}
+
+function _diceB(a, b, A, B) {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  let ort = 0;
+  for (const [k, v] of A) ort += Math.min(v, B.get(k) || 0);
+  const n = a.length - 1 + b.length - 1;
+  return n > 0 ? 2 * ort / n : 0;
+}
+
 // iki takım adının benzerliği (0-1)
 function takimBenzer(x, y) {
-  const a = _sade(x), b = _sade(y);
-  const ga = a.filter((t) => !_GEREKSIZ.has(t) && t.length > 1), gb = b.filter((t) => !_GEREKSIZ.has(t) && t.length > 1);
-  const A = ga.length ? ga : a, B = gb.length ? gb : b;
-  const tam = _dice(A.join(""), B.join(""));
+  const X = _adBilgi(x), Y = _adBilgi(y);
+  const a = X.a, b = Y.a;
+  const tam = _diceB(X.j, Y.j, X.b, Y.b);
   // en iyi kelime eşleşmesi (kısaltmalar: "B. Dortmund" ~ "Dortmund"; "Leverkusen" ~ "Bayer Leverkusen")
   let kelime = 0;
-  for (const s of A) for (const t of B) {
+  X.A.forEach((s, i) => Y.A.forEach((t, k) => {
     if (s.length >= 5 && t.length >= 5 && (s.startsWith(t) || t.startsWith(s))) kelime = Math.max(kelime, 0.9);
-    else if (s.length >= 4 && t.length >= 4) kelime = Math.max(kelime, _dice(s, t));
-  }
+    else if (s.length >= 4 && t.length >= 4) kelime = Math.max(kelime, _diceB(s, t, X.kb[i], Y.kb[k]));
+  }));
   // baş harf kısaltması: "L. Varşova" ~ "Legia", "P. Thistle" ~ "Partick"
   let bas = 0;
   if ((a[0] && a[0].length === 1 && b[0] && b[0][0] === a[0]) || (b[0] && b[0].length === 1 && a[0] && a[0][0] === b[0])) bas = 0.5;
@@ -134,13 +157,18 @@ function _oranFark(mac, d) {
 // oranları çok farklı olanlar (yanlış eşleşme) reddedilir.
 function dunyaEslestir(mac, dunya) {
   if (/\((K|U\d+)\)|\bU\d{2}\b|kadın/i.test(mac.ev + " " + mac.dep)) return null;
+  const pn = _adilP(mac.ms);
+  if (!pn) return null;
   let en = null, enPuan = 0;
-  for (const d of dunya) {
-    const gf = _gunFark(mac.gun, d.tarih);
-    if (gf > 1) continue;
-    const e = takimBenzer(mac.ev, d.ev), a = takimBenzer(mac.dep, d.dep);
-    const of = _oranFark(mac, d);
+  const grup = _tarihGrubu(dunya, mac.gun);
+  for (let i = 0; i < grup.length; i += 2) {
+    const d = grup[i], gf = grup[i + 1];
+    if (gf > 1 || !d.ms || !d.ms.p) continue;
+    const of = Math.max(Math.abs(pn[0] - d.ms.p[0]), Math.abs(pn[1] - d.ms.p[1]), Math.abs(pn[2] - d.ms.p[2]));
     if (of > 0.15) continue;
+    const e = takimBenzer(mac.ev, d.ev);
+    if (e < 0.3) continue;
+    const a = takimBenzer(mac.dep, d.dep);
     const ikisi = e >= 0.55 && a >= 0.55 && e + a >= 1.3;
     const biri = Math.max(e, a) >= 0.85 && Math.min(e, a) >= 0.3 && of <= 0.06;
     if (!ikisi && !biri) continue;
@@ -148,6 +176,29 @@ function dunyaEslestir(mac, dunya) {
     if (puan > enPuan) { enPuan = puan; en = d; }
   }
   return en;
+}
+
+// dünya listesini tarihe göre gruplar (liste başına bir kez); maçın tarihi ±1 günündeki maçları
+// [maç, gün farkı, maç, gün farkı, …] düz dizisi olarak verir
+const _tarihIndeks = new WeakMap();
+function _tarihGrubu(dunya, gun) {
+  let ix = _tarihIndeks.get(dunya);
+  if (!ix) {
+    ix = new Map();
+    for (const d of dunya) { if (!ix.has(d.tarih)) ix.set(d.tarih, []); ix.get(d.tarih).push(d); }
+    _tarihIndeks.set(dunya, ix);
+  }
+  const [g, a, y] = (gun || "").split(".");
+  const t = Date.UTC(+y, +a - 1, +g);
+  if (isNaN(t)) return dunya.flatMap((d) => [d, _gunFark(gun, d.tarih)]);
+  const out = [];
+  for (const k of [-1, 0, 1]) {
+    const d = new Date(t + k * 86400000);
+    const ad = `${String(d.getUTCDate()).padStart(2, "0")}.${String(d.getUTCMonth() + 1).padStart(2, "0")}.${d.getUTCFullYear()}`;
+    const l = ix.get(ad);
+    if (l) for (const x of l) out.push(x, Math.abs(k));
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- tüm pazarlar (Kambi maç detayı)
