@@ -4,6 +4,8 @@ const KOK = location.origin + "/";
 const URL_NESINE = "https://cdnbulten.nesine.com/api/bulten/getprebultenfull";
 const URL_IDDAA = "https://sportsbookv2.iddaa.com/sportsbook/events?st=1&type=0&version=0";
 const URL_CONFIG = "https://sportsbookv2.iddaa.com/sportsbook/get_market_config";
+const GECMIS_ANAHTAR = "gecmis_v2";
+const MAKS_GECMIS = 40;
 const DERIN_PAZAR = 40;  // bu kadar pazarı olan maçlarda çapraz analiz derin olur
 
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -294,6 +296,7 @@ function hakAc(baslik, reklamIcin) {
 window.hakDegisti = function (json, mesaj) {
   try { HakDurum.veri = JSON.parse(json); } catch (e) {}
   hakCiz();
+  if (!$("ekranGecmis").classList.contains("gizli")) gecmisCiz();
   if (mesaj) tost(mesaj);
 };
 window.reklamSonucu = function (no, verildi, mesaj) {
@@ -368,6 +371,9 @@ async function analizEt(link, etiket) {
         setTimeout(() => tost(t), 700);
       }
     }
+    const g = gecmisOku().filter((x) => String(x.no) !== String(r.no));
+    g.unshift(r);
+    gecmisYaz(g.slice(0, MAKS_GECMIS));
     $("analizPerde").classList.add("gizli");
     raporAc(r);
     if (Bulten.veri) listeCiz();
@@ -545,7 +551,6 @@ function raporAc(r) {
 }
 function raporKapat() {
   acikRapor = null;
-  $("rapor").innerHTML = "";  // rapor kapanınca saklanmaz (geçmiş yok)
   ekranGoster(oncekiEkran);
 }
 
@@ -565,9 +570,45 @@ function paylasMetni(r) {
   return s.join("\n");
 }
 
+// ================================================================ geçmiş
+// Şimdilik herkese açık. Abonelere özel yapmak için derlemede GECMIS_PREMIUM=1 (Hak.durum().gecmisPremium).
+function gecmisAcik() {
+  const d = HakDurum.veri || hakOku();
+  return !d || !d.gecmisPremium || d.premium || d.sinirsiz;
+}
+function gecmisOku() {
+  try { return JSON.parse(localStorage.getItem(GECMIS_ANAHTAR)) || []; } catch (e) { return []; }
+}
+function gecmisYaz(g) {
+  while (g.length) {
+    try { localStorage.setItem(GECMIS_ANAHTAR, JSON.stringify(g)); return; } catch (e) { g.pop(); }
+  }
+  localStorage.removeItem(GECMIS_ANAHTAR);
+}
+function gecmisCiz() {
+  const acik = gecmisAcik();
+  const g = gecmisOku();
+  $("gecmisKilit").classList.toggle("gizli", acik);
+  $("gecmisBos").classList.toggle("gizli", !acik || g.length > 0);
+  $("gecmis").innerHTML = !acik ? "" : g.map((r, i) => {
+    const o = r.ozet || {};
+    const cip = [];
+    if (o.ms) cip.push(`MS ${o.ms.secim.ad}`);
+    if (o.au) cip.push(o.au.secim.ad);
+    if (o.kg) cip.push(o.kg.secim.ad);
+    if (o.skor) cip.push(`Skor ${o.skor.tahmin}`);
+    return `<li data-i="${i}"><div class="g-metin"><b>${esc(r.baslik)}</b><small>${esc(r.tarih || "")} · analiz ${zamanYazi(r.zaman)}</small>
+      <div class="g-cipler">${cip.map((c, j) => `<span class="cip ${j === 0 ? "yesil" : ""}">${esc(c)}</span>`).join("")}</div></div>
+      <button class="sil" data-sil="${i}" aria-label="Sil">×</button></li>`;
+  }).join("");
+}
+
 // ================================================================ ekranlar ve olaylar
 function ekranGoster(id) {
   document.querySelectorAll(".ekran").forEach((e) => e.classList.toggle("gizli", e.id !== id));
+  $("altMenu").classList.toggle("gizli", id === "ekranRapor");
+  document.querySelectorAll("#altMenu button").forEach((b) => b.classList.toggle("secili", b.dataset.ekran === id));
+  if (id === "ekranGecmis") gecmisCiz();
 }
 
 window.geri = function () {
@@ -604,6 +645,18 @@ $("gunler").addEventListener("click", (e) => {
 });
 $("ara").addEventListener("input", () => { Liste.ara = $("ara").value.trim(); listeCiz(); });
 $("yenile").onclick = () => listeYukle(true);
+document.querySelectorAll("#altMenu button").forEach((b) => (b.onclick = () => ekranGoster(b.dataset.ekran)));
+$("gecmis").addEventListener("click", (e) => {
+  if (!gecmisAcik()) return;
+  const sil = e.target.closest("[data-sil]");
+  if (sil) {
+    const g = gecmisOku(); g.splice(+sil.dataset.sil, 1); gecmisYaz(g); gecmisCiz();
+    return;
+  }
+  const li = e.target.closest("li");
+  if (li) raporAc(gecmisOku()[+li.dataset.i]);
+});
+$("gecmisPremium").onclick = () => hakAc();
 $("raporGeri").onclick = () => raporKapat();
 $("raporPaylas").onclick = () => {
   if (!acikRapor) return;
@@ -660,7 +713,6 @@ $("hakBaslik").addEventListener("click", () => {
 
 // ---------------------------------------------------------------- açılış
 try { localStorage.removeItem("sadeceDerin"); } catch (e) {}
-try { localStorage.removeItem("gecmis_v2"); } catch (e) {}  // eski sürümlerin sakladığı raporlar silinir
 if (hakVar()) { hakOku(); hakCiz(); }
 listeYukle(false);
 const ilkLink = new URLSearchParams(location.search).get("link");

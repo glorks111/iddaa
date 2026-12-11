@@ -16,5 +16,5 @@
 - Linkler: iddaa.com (/mac-detay/<spor>/<no>/...) ve nesine (/iddaa/detail/<no>) aynı maç numarasını kullanır.
 - Android uygulaması (app/): Gradle derlemesi (önce app/hazirla.sh). APK + Play AAB CI'da `apk` sürümüne gider.
   İş modeli (kullanıcı kararı): günde 3 maç reklamsız, sonrası her analizde ödüllü reklam (sınır yok),
-  Premium aylık abonelik (`premium_aylik`) = sınırsız + reklamsız. Geçmiş/rapor saklama YOK (kullanıcı kaldırttı).
+  Premium aylık abonelik (`premium_aylik`) = sınırsız + reklamsız. Geçmiş ekranı geri geldi: şimdilik herkese açık, ileride Premium'a özel olacak (GECMIS_PREMIUM=1).
   Reklam/hak sistemi şimdilik KAPALI (REKLAM_AKTIF=0, kullanıcı AdMob açmadı; kendisi kullanıyor). Kodu silme.

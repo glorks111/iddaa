@@ -278,6 +278,7 @@ public class Hak implements PurchasesUpdatedListener {
             Set<String> analiz = kume("analiz");
             JSONObject o = new JSONObject();
             o.put("reklamAktif", BuildConfig.REKLAM_AKTIF);
+            o.put("gecmisPremium", BuildConfig.GECMIS_PREMIUM);
             o.put("premium", sp.getBoolean("premium", false));
             o.put("sinirsiz", sp.getBoolean("sinirsiz", false));
             o.put("ucretsiz", BuildConfig.UCRETSIZ_HAK);

@@ -13,7 +13,8 @@ listelenir; maça dokununca o anki oranlar yeniden çekilip analiz başlar. Link
 Rapor ekranı: beklenen gol/korner, görsel **Beş tahmin** kartları, yakalanan anomaliler (aynı olay farklı fiyat,
 cömert fiyatlar, sürprizler, mantık hataları), en altta bütün tablolarla detaylı rapor. Analiz motoru (bu depodaki Python kodu) telefonun içinde Pyodide ile çalışır; internet
 yalnızca oranları (Nesine tam bülten + iddaa.com) indirmek için kullanılır. Nesine / iddaa.com uygulamasından
-**Paylaş → İddaa Anomali** ile de link gönderilebilir. Raporlar saklanmaz (geçmiş ekranı yok).
+**Paylaş → İddaa Anomali** ile de link gönderilebilir. Son 40 analiz **Geçmiş** sekmesinde saklanır
+(şimdilik herkese açık; depo değişkeni `GECMIS_PREMIUM=1` ile yalnızca Premium'a açılır).
 
 ### Analiz hakkı, reklam, Premium
 **Şimdilik KAPALI** (`REKLAM_AKTIF` verilmedikçe): uygulama sınırsız ve reklamsız çalışır, kod hazır bekler.

@@ -25,6 +25,8 @@ android {
         // Reklam sistemi şimdilik KAPALI (kod duruyor): kapalıyken hak sınırı yok, AdMob hiç başlatılmaz.
         // Açmak için: REKLAM_AKTIF=1 (ortam değişkeni / depo değişkeni) + gerçek ADMOB_* kimlikleri.
         buildConfigField "boolean", "REKLAM_AKTIF", ortam("REKLAM_AKTIF", "0") == "1" ? "true" : "false"
+        // Geçmiş analizler ekranı şimdilik herkese açık; GECMIS_PREMIUM=1 ile yalnızca Premium'a açılır.
+        buildConfigField "boolean", "GECMIS_PREMIUM", ortam("GECMIS_PREMIUM", "0") == "1" ? "true" : "false"
         buildConfigField "int", "UCRETSIZ_HAK", "3"    // günde bu kadar maç reklamsız; sonrasında her analiz ödüllü reklamla
         // AdMob: varsayılanlar Google'ın TEST kimlikleridir (gerçek gelir getirmez). Gerçekleri ortamdan/özellikten verilir.
         manifestPlaceholders = [admobUygulama: ortam("ADMOB_UYGULAMA", "ca-app-pub-3940256099942544~3347511713")]
