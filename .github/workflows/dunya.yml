@@ -1,10 +1,12 @@
-name: Dünya oranları
+name: Oran radarı
 
-# football-data.co.uk'un ücretsiz yaklaşan maç oran dosyalarını 'veri' dalına kopyalar. Uygulama bunları
-# raw.githubusercontent.com'dan okur (site Türkiye'den her zaman açılmayabiliyor). Her 3 saatte bir.
+# Her 2 saatte bir 'veri' dalını günceller (uygulama raw.githubusercontent.com'dan okur):
+#  - football-data.co.uk ücretsiz yaklaşan maç oranları (site Türkiye'den her zaman açılmayabiliyor)
+#  - Nesine bülteni ve dünya oranlarının anlık görüntüleri (60 gün) + radar.json (her maçın açılış oranları)
+# Dal tek commit olarak yeniden yazılır (geçmiş şişmesin); dosyalar korunur.
 on:
   schedule:
-    - cron: "23 */3 * * *"
+    - cron: "23 */2 * * *"
   workflow_dispatch:
 
 permissions:
@@ -17,18 +19,38 @@ concurrency:
 jobs:
   kopyala:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - name: İndir
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: kod
+      - name: Önceki veri
+        run: |
+          git clone -q --depth 1 -b veri "https://github.com/${{ github.repository }}.git" veri || mkdir -p veri
+          rm -rf veri/.git
+      - name: Dünya oranları
         run: |
           set -e
-          mkdir veri && cd veri
+          cd veri
           for f in fixtures.csv new_league_fixtures.csv; do
-            curl -sSfL --retry 4 --retry-delay 10 -A "Mozilla/5.0" "https://www.football-data.co.uk/$f" -o "$f"
-            head -1 "$f" | grep -Eq "HomeTeam|Home," || { echo "$f beklenen biçimde değil"; head -c 300 "$f"; exit 1; }
-            echo "$f: $(wc -l < "$f") satır"
+            if curl -sSfL --retry 4 --retry-delay 10 -A "Mozilla/5.0" "https://www.football-data.co.uk/$f" -o "$f.yeni" \
+               && head -1 "$f.yeni" | grep -Eq "HomeTeam|Home,"; then
+              mv "$f.yeni" "$f"; echo "$f: $(wc -l < "$f") satır"
+              date -u +%Y-%m-%dT%H:%M:%SZ > zaman.txt
+            else
+              rm -f "$f.yeni"; echo "$f alınamadı, eskisi kalıyor"
+            fi
           done
-          date -u +%Y-%m-%dT%H:%M:%SZ > zaman.txt
+      - name: Nesine bülteni
+        run: |
+          curl -sSf --retry 4 --retry-delay 15 --compressed \
+            -A "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36" \
+            -H "Referer: https://www.nesine.com/" -H "Accept: application/json, text/plain, */*" \
+            "https://cdnbulten.nesine.com/api/bulten/getprebultenfull" -o nesine.json || echo "Nesine alınamadı"
+          ls -la nesine.json || true
+      - name: Radar
+        run: python3 kod/tools/radar_derle.py veri nesine.json veri/fixtures.csv veri/new_league_fixtures.csv
       - name: veri dalına yaz
         run: |
           set -e
@@ -37,5 +59,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -q -m "Dünya oranları $(cat zaman.txt)"
+          git commit -q -m "Oran verisi $(date -u +%Y-%m-%dT%H:%MZ)"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" veri
+          du -sh .
