@@ -566,9 +566,53 @@ def _fark(sonuc, bul, p_ms, p_kg, p_iyms, p_skor, g):
             if len(out) >= n:
                 break
         return out
+    # Ana tahminlerle çelişen sonuç gösterilmez: ortak MS, ortak KG, ortak 2.5 yönü ve en sağlam seçim
+    ms_o = max(p_ms, key=p_ms.get)
+    kg_var = p_kg >= 0.5
+    gol_sec = []  # (yön, çizgi)
+    au_s = (sonuc.get("au") or {}).get("secim") or {}
+    for ad_ in (au_s.get("ad"), (sonuc.get("banko") or {}).get("ad")):
+        if ad_ and (ad_.endswith(" Üst") or ad_.endswith(" Alt")):
+            try:
+                gol_sec.append((ad_.split()[1], float(ad_.split()[0])))
+            except (ValueError, IndexError):
+                pass
+    banko = sonuc.get("banko") or {}
+    if banko.get("tur") == "KG":
+        kg_var = banko["ad"] == "KG Var"
+
+    def gol_uyum(yon, L):
+        for y, M in gol_sec:
+            if yon == "Üst" and y == "Alt" and L >= M:
+                return False
+            if yon == "Alt" and y == "Üst" and L <= M:
+                return False
+        return True
+
+    def uyumlu(x):
+        t, ad_ = x["tur"], x["ad"]
+        if t == "Maç sonucu":
+            return ad_.replace("X", "0") == ms_o
+        if t == "İY/MS":
+            return ad_.split("/")[1].replace("X", "0") == ms_o
+        if t == "Karşılıklı gol":
+            return (ad_ == "KG Var") == kg_var
+        if t == "Gol":
+            L, yon = ad_.split()
+            return gol_uyum(yon, float(L))
+        if t == "Skor":
+            h, a = (int(v) for v in ad_.split("-"))
+            r = "1" if h > a else ("0" if h == a else "2")
+            if r != ms_o or ((h > 0 and a > 0) != kg_var):
+                return False
+            return all(gol_uyum("Üst" if h + a > M else "Alt", M) for _, M in gol_sec)
+        return True
+
+    secimler = {ms_o.replace("0", "X"), "KG Var" if kg_var else "KG Yok", au_s.get("ad"), banko.get("ad")}
     # daha olası: en az %25 fazla ve kayda değer olasılık; sıralama: kat farkı x olasılığın kökü
-    artik = sorted([x for x in aday if x["kat"] >= 1.25 and x["p"] >= 0.06],
+    artik = sorted([x for x in aday if x["kat"] >= 1.25 and x["p"] >= 0.06 and uyumlu(x)],
                    key=lambda x: -(x["kat"] - 1) * x["p"] ** 0.5)
-    eksik = sorted([x for x in aday if x["kat"] <= 0.75 and x["taban"] >= 0.07],
+    eksik = sorted([x for x in aday if x["kat"] <= 0.75 and x["taban"] >= 0.07 and x["ad"] not in secimler
+                    and not (x["tur"] != "Skor" and uyumlu(x) and x["tur"] in ("Maç sonucu", "Karşılıklı gol"))],
                    key=lambda x: x["kat"] * (1 / x["taban"]) ** 0.25)
     return {"artik": sec(artik, 5), "eksik": sec(eksik, 3, 1)}

@@ -496,11 +496,11 @@ function ozetHtml(r) {
 }
 
 function farkBolum(f) {
-  const kat = (x) => x.kat >= 1 ? `normalden <b>%${Math.round((x.kat - 1) * 100)}</b> daha olası` : `normalden <b>%${Math.round((1 - x.kat) * 100)}</b> daha az olası`;
+  const kat = (x) => x.kat >= 1 ? `normalden %${Math.round((x.kat - 1) * 100)} daha olası` : `normalden %${Math.round((1 - x.kat) * 100)} daha az olası`;
   const satir = (x, c) => `<div class="fark-satir ${c}"><div><small>${esc(x.tur)}</small><b>${esc(x.ad)}</b>${x.oran ? `<span class="oran-rozet">${oran(x.oran)}</span>` : ""}</div>
-    <div class="fark-sag">${kat(x)}<span>bu maçta ${yuzde(x.p)} · ortalama maçta ${yuzde(x.taban)}</span></div></div>`;
+    <div class="fark-sag">gelme ihtimali <b class="${x.p >= 0.6 ? "p-yuksek" : x.p >= 0.35 ? "p-orta" : "p-dusuk"}">${yuzde(x.p)}</b><span>ortalama maçta ${yuzde(x.taban)} · ${kat(x)}</span></div></div>`;
   return `<div class="tahmin fark"><div class="tahmin-ust"><span class="tahmin-ad">🔎 Bu maçın farkı</span></div>
-    <div class="ek" style="margin-top:0">Bu maçı ortalama bir maçtan ayıran sonuçlar. <b>En olası sonuç değil</b>, bu maçta öne çıkan sonuç: ihtimali yine de düşük olabilir, yüzdeye bak.</div>
+    <div class="ek" style="margin-top:0">Yukarıdaki tahminlerle <b>uyumlu</b> olup bu maçta ortalama bir maça göre öne çıkan sonuçlar. Büyük yüzde gelme ihtimalidir.</div>
     ${f.artik.length ? `<div class="fark-bas">⬆️ Bu maçta daha olası</div>${f.artik.map((x) => satir(x, "artik")).join("")}` : ""}
     ${f.eksik.length ? `<div class="fark-bas">⬇️ Bu maçta daha az olası</div>${f.eksik.map((x) => satir(x, "eksik")).join("")}` : ""}</div>`;
 }

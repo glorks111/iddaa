@@ -285,3 +285,4 @@ details.detay[open] > summary::after { content:"－"; }
 .fark-satir.eksik .fark-sag b { color:var(--kirmizi); }
 .fark-sag span { display:block; font-size:11.5px; color:var(--soluk); }
 .fark-satir > div:first-child { flex-shrink:0; white-space:nowrap; }
+.fark-sag b.p-yuksek { color:var(--yesil) !important; } .fark-sag b.p-orta { color:var(--sari) !important; } .fark-sag b.p-dusuk { color:var(--soluk) !important; }
