@@ -127,6 +127,65 @@ function hareket(no) {
   return { liste, en: liste[0] && liste[0].dusus >= DUSUS_ESIK ? liste[0] : null, saat: (k.ts - k.t0) / 3600000, t0: k.t0 };
 }
 
+// ================================================================ dünya piyasası (football-data.co.uk, ücretsiz)
+const DUNYA_ANAHTAR = "dunya_v1";
+const Dunya = { maclar: null, zaman: 0, es: {} };
+
+async function dunyaYukle() {
+  try {
+    const k = JSON.parse(localStorage.getItem(DUNYA_ANAHTAR) || "null");
+    if (k && Date.now() - k.zaman < 6 * 3600000) { Dunya.maclar = k.maclar; Dunya.zaman = k.zaman; return; }
+  } catch (e) { /* yeniden indir */ }
+  const metinler = await Promise.all(DUNYA_URL.map((u) => indir(u, false, "dünya oranları")));
+  if (!metinler.some(Boolean)) return;
+  Dunya.maclar = dunyaMaclari(metinler);
+  Dunya.zaman = Date.now();
+  try { localStorage.setItem(DUNYA_ANAHTAR, JSON.stringify({ zaman: Dunya.zaman, maclar: Dunya.maclar })); } catch (e) { /* yer yok */ }
+}
+
+function dunyaEsle() {
+  Dunya.es = {};
+  if (!Dunya.maclar || !Bulten.veri) return;
+  for (const m of Bulten.veri) {
+    const d = dunyaEslestir(m, Dunya.maclar);
+    if (d) Dunya.es[m.no] = { d, k: dunyaKarsilastir(m, d) };
+  }
+}
+
+function enIyiFark(no) {
+  const e = Dunya.es[no];
+  return e ? e.k.slice().sort((a, b) => b.deger - a.deger)[0] || null : null;
+}
+
+function enDeger(no) {
+  const x = enIyiFark(no);
+  return x && x.deger >= DUNYA_DEGER_ESIK ? x : null;
+}
+
+function degerRozet(no) {
+  const x = enDeger(no);
+  return x ? `<div class="dusus-rozet deger">💎 ${esc(x.ad)}: ${oran(x.nesine)} · dünya ${oran(x.adil)} · +%${Math.round(x.deger * 100)}</div>` : "";
+}
+
+function dunyaBolum(no) {
+  const e = Dunya.es[no];
+  if (!e) {
+    return Dunya.maclar ? `<div class="tahmin dunya"><div class="tahmin-ust"><span class="tahmin-ad">🌍 Dünya piyasası</span></div>
+      <div class="ek" style="margin-top:0">Bu maç ücretsiz dünya oran dosyasında yok (yalnız 38 büyük/orta lig, haftada ~2 güncelleme).</div></div>` : "";
+  }
+  const kay = e.d.ms.kaynak === "BFE" ? "Betfair borsası" : e.d.ms.kaynak === "PS" ? "Pinnacle" : "dünya bürolarının ortalaması";
+  const satir = (x) => `<div class="dunya-satir ${x.deger >= DUNYA_DEGER_ESIK ? "iyi" : x.deger <= -0.1 ? "kotu" : ""}">
+    <span>${esc(x.ad)}</span><b>${oran(x.nesine)}</b><i>${oran(x.adil)}</i><small>${yuzde(x.p)}</small>
+    <em>${x.deger >= 0 ? "+" : "−"}%${Math.abs(Math.round(x.deger * 100))}</em></div>`;
+  const iyi = e.k.filter((x) => x.deger >= DUNYA_DEGER_ESIK);
+  return `<div class="tahmin dunya"><div class="tahmin-ust"><span class="tahmin-ad">🌍 Dünya piyasası</span><span class="yuzde">${esc(kay)}</span></div>
+    <div class="dunya-satir bas"><span>Sonuç</span><b>Nesine</b><i>Dünya adil</i><small>ihtimal</small><em>fark</em></div>
+    ${e.k.map(satir).join("")}
+    ${iyi.length ? `<div class="ipucu">💎 <b>${iyi.map((x) => esc(x.ad)).join(", ")}</b>: Nesine dünya piyasasının adil oranından daha yüksek veriyor. Gerçek fırsat budur; ama oranlar ${zamanYazi(Dunya.zaman)} tarihli dosyadan, o zamandan beri değişmiş olabilir.</div>`
+      : '<div class="ek">Nesine bu maçta dünya piyasasından cömert değil (kâr payı yüzünden normal durum bu).</div>'}
+    <div class="ek soluk">Eşleşen maç: ${esc(e.d.ev)} - ${esc(e.d.dep)} (${esc(e.d.tarih)}). Kaynak football-data.co.uk ücretsiz dosyası; haftada ~2 kez güncellenir, canlı değildir.</div></div>`;
+}
+
 function dususRozet(no) {
   const h = hareket(no);
   if (!h || !h.en) return "";
@@ -206,9 +265,9 @@ const Motor = {
 
 // ================================================================ maç listesi
 // bültendeki BÜTÜN maçlar listelenir (pazar sayısına göre filtre yok)
-const Liste = { gun: null, ara: "", dusen: false };
+const Liste = { gun: null, ara: "", dusen: false, deger: false };
 
-function macKart(m) {
+function macKart(m, ekRozet) {
   const derin = m.pazar >= DERIN_PAZAR;
   const ms = m.ms.map((o, i) => `<span><small>${["1", "X", "2"][i]}</small>${o ? oran(o) : "-"}</span>`).join("");
   const alt = [];
@@ -217,7 +276,7 @@ function macKart(m) {
   return `<div class="mac" data-no="${m.no}">
     <span class="derin${derin ? "" : " az"}">${m.pazar} PAZAR</span>
     <div class="saat"><b>${esc(m.saat)}</b><small>MBS ${esc(m.mbs || "-")}</small></div>
-    <div class="takimlar"><div>${esc(m.ev)}</div><div>${esc(m.dep)}</div><small>${esc(alt.join(" · ") || m.pazar + " pazar")}</small>${dususRozet(m.no)}</div>
+    <div class="takimlar"><div>${esc(m.ev)}</div><div>${esc(m.dep)}</div><small>${esc(alt.join(" · ") || m.pazar + " pazar")}</small>${dususRozet(m.no)}${ekRozet || degerRozet(m.no)}</div>
     <div class="oranlar">${ms}</div>
   </div>`;
 }
@@ -242,15 +301,35 @@ function listeCiz() {
     return `<button class="gun ${g === Liste.gun ? "secili" : ""}" data-gun="${g}"><b>${esc(gunEtiket(g, gunAd[g]))}</b><small>${g.slice(0, 5)} · ${sayi} maç</small></button>`;
   }).join("");
   const ara = Liste.ara.toLocaleLowerCase("tr");
-  let secili = maclar.filter((m) => (ara || Liste.dusen ? true : m.gun === Liste.gun) &&
+  let secili = maclar.filter((m) => (ara || Liste.dusen || Liste.deger ? true : m.gun === Liste.gun) &&
     (!ara || (m.ev + " " + m.dep + " " + m.lig).toLocaleLowerCase("tr").includes(ara)));
   const dusenSayi = maclar.filter((m) => { const h = hareket(m.no); return h && h.en; }).length;
   $("dusenBtn").textContent = Liste.dusen ? "✕ Tüm maçlar" : `📉 Oranı düşenler (${dusenSayi})`;
   $("dusenBtn").classList.toggle("acik", Liste.dusen);
+  const degerSayi = maclar.filter((m) => enDeger(m.no)).length;
+  $("degerBtn").textContent = Liste.deger ? "✕ Tüm maçlar" : `💎 Dünyadan cömert (${Dunya.maclar ? degerSayi : "…"})`;
+  $("degerBtn").classList.toggle("acik", Liste.deger);
+  $("degerBtn").hidden = Liste.dusen;
+  $("dusenBtn").hidden = Liste.deger;
+  if (Liste.deger) {
+    secili = secili.filter((m) => enDeger(m.no)).sort((a, b) => enDeger(b.no).deger - enDeger(a.no).deger);
+    let yakin = "";
+    if (!secili.length && Dunya.maclar) {
+      const ilk5 = maclar.filter((m) => enIyiFark(m.no)).sort((a, b) => enIyiFark(b.no).deger - enIyiFark(a.no).deger).slice(0, 5);
+      yakin = ilk5.length ? `<div class="lig"><div class="lig-baslik">Fırsat yok · Nesine'nin dünyaya en yakın olduğu 5 maç</div>${ilk5.map((m) => {
+        const x = enIyiFark(m.no);
+        return macKart(m, `<div class="dusus-rozet">${esc(x.ad)}: ${oran(x.nesine)} · dünya adil ${oran(x.adil)} · ${x.deger >= 0 ? "+" : "−"}%${Math.abs(Math.round(x.deger * 100))}</div>`);
+      }).join("")}</div>` : "";
+    }
+    $("maclar").innerHTML = secili.length ? `<div class="lig"><div class="lig-baslik">💎 Nesine'nin dünya piyasasından yüksek oran verdiği maçlar</div>${secili.map((m) => macKart(m)).join("")}</div>`
+      : `<p class="bilgi">${Dunya.maclar ? "Şu an Nesine'nin dünya piyasasından %3+ cömert olduğu maç yok. Bu normal: Nesine maç sonucunda ortalama %20 civarı kâr payı alıyor (dünya bürolarında %3-6), fırsat nadir çıkar. Oranı düşen maçlarda ya da Nesine oranı geç güncellediğinde çıkar; listeyi ara ara kontrol et." : "Dünya oranları yükleniyor…"}</p>${yakin}`;
+    $("bultenDurum").textContent = `Dünya piyasası · ${Object.keys(Dunya.es).length} maç eşleşti · dosya ${Dunya.zaman ? zamanYazi(Dunya.zaman) : "-"}`;
+    return;
+  }
   if (Liste.dusen) {
     secili = secili.filter((m) => { const h = hareket(m.no); return h && h.en; })
       .sort((a, b) => hareket(b.no).en.dusus - hareket(a.no).en.dusus);
-    $("maclar").innerHTML = secili.length ? `<div class="lig"><div class="lig-baslik">📉 Oranı en çok düşenler · ilk görüldüğü andan bu yana</div>${secili.map(macKart).join("")}</div>`
+    $("maclar").innerHTML = secili.length ? `<div class="lig"><div class="lig-baslik">📉 Oranı en çok düşenler · ilk görüldüğü andan bu yana</div>${secili.map((m) => macKart(m)).join("")}</div>`
       : `<p class="bilgi">Henüz oranı %${Math.round(DUSUS_ESIK * 100)}+ düşen maç yok. Uygulama oranları ilk açılışta kaydeder; birkaç saat sonra tekrar bak.</p>`;
     $("bultenDurum").textContent = `Oran takibi · ${Object.keys(takipOku()).length} maç izleniyor`;
     return;
@@ -265,7 +344,7 @@ function listeCiz() {
   }
   $("maclar").innerHTML = gruplar.length ? gruplar.map((g) => `<div class="lig">
       <div class="lig-baslik">${bayrak(g.cc)} ${esc(g.lig)}${g.gun ? " · " + esc(g.gun.slice(0, 5)) : ""}</div>
-      ${g.maclar.map(macKart).join("")}</div>`).join("")
+      ${g.maclar.map((m) => macKart(m)).join("")}</div>`).join("")
     : `<p class="bilgi">${ara ? "Aramaya uyan maç yok." : "Bu gün için maç yok."}</p>`;
   $("bultenDurum").textContent = `Nesine bülteni · ${maclar.length} futbol maçının hepsi · güncelleme ${zamanYazi(Bulten.zaman).slice(6)} · maça dokun, analiz başlasın`;
 }
@@ -275,7 +354,9 @@ async function listeYukle(zorla) {
   $("bultenDurum").textContent = "Maçlar Nesine'den alınıyor…";
   try {
     await bultenAl(zorla ? 0 : 60);
+    dunyaEsle();
     listeCiz();
+    if (!Dunya.maclar) dunyaYukle().then(() => { dunyaEsle(); listeCiz(); }).catch((e) => console.log("dünya: " + e.message));
   } catch (e) {
     $("bultenDurum").textContent = e.message;
     if (!Bulten.veri) $("maclar").innerHTML = `<p class="bilgi">Maç listesi alınamadı. İnternet bağlantını kontrol edip ↻ Yenile'ye bas.</p>`;
@@ -528,6 +609,7 @@ function ozetHtml(r) {
     h.push(`<div class="banko yok"><div class="tahmin-ad">🛡️ En sağlam seçim</div><div class="ek">Bu maçta model ve geçmişin birlikte %60'ın üstünde verdiği 1.20+ oranlı seçim yok: sıkı maç, kupona koymadan önce iki kez düşün.</div></div>`);
   }
   if (o.kaynaklar && o.kaynaklar.length) h.push(kaynakBolum(o.kaynaklar));
+  h.push(dunyaBolum(m.no));
   h.push(hareketBolum(m.no));
   if (o.fark && (o.fark.artik.length || o.fark.eksik.length)) h.push(farkBolum(o.fark));
   if (o.ms) {
@@ -828,6 +910,7 @@ $("gunler").addEventListener("click", (e) => {
 $("ara").addEventListener("input", () => { Liste.ara = $("ara").value.trim(); listeCiz(); });
 $("yenile").onclick = () => listeYukle(true);
 $("dusenBtn").onclick = () => { Liste.dusen = !Liste.dusen; listeCiz(); window.scrollTo({ top: 0 }); };
+$("degerBtn").onclick = () => { Liste.deger = !Liste.deger; listeCiz(); window.scrollTo({ top: 0 }); };
 document.querySelectorAll("#altMenu button").forEach((b) => (b.onclick = () => ekranGoster(b.dataset.ekran)));
 $("gecmis").addEventListener("click", (e) => {
   if (!gecmisAcik()) return;

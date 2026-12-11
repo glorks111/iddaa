@@ -294,3 +294,13 @@ details.detay[open] > summary::after { content:"－"; }
 .hareket-satir em { font-style:normal; font-weight:800; min-width:48px; text-align:right; }
 .hareket-satir.dusen em { color:var(--sari); } .hareket-satir.sert em { color:var(--kirmizi); } .hareket-satir.yukselen em { color:var(--soluk); }
 .mac .takimlar div.dusus-rozet { font-size:11px; font-weight:700; white-space:normal; overflow:visible; max-width:100%; box-sizing:border-box; }
+.deger-btn.acik { color:var(--kirmizi); }
+.mac .takimlar div.dusus-rozet.deger { color:var(--yesil); background:rgba(34,197,94,.14); }
+.dunya-satir { display:grid; grid-template-columns:1.2fr .8fr .9fr .8fr .8fr; align-items:center; gap:6px; padding:7px 10px; border-radius:10px; background:var(--kart2); margin-bottom:5px; font-size:14px; }
+.dunya-satir.bas { background:none; font-size:11px; color:var(--soluk); padding-top:0; padding-bottom:0; }
+.dunya-satir.bas b, .dunya-satir.bas i, .dunya-satir.bas em { font-weight:600; color:var(--soluk); }
+.dunya-satir span { color:var(--soluk); } .dunya-satir i { font-style:normal; } .dunya-satir small { color:var(--soluk); }
+.dunya-satir em { font-style:normal; font-weight:800; text-align:right; color:var(--soluk); }
+.dunya-satir.iyi { border:1px solid rgba(34,197,94,.5); } .dunya-satir.iyi em { color:var(--yesil); }
+.dunya-satir.kotu em { color:var(--kirmizi); }
+.filtre { gap:10px; } .filtre .metin-btn { white-space:nowrap; }

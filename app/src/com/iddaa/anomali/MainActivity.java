@@ -87,6 +87,8 @@ public class MainActivity extends Activity {
                 if ("cdnbulten.nesine.com".equals(h)) return vekil(u.toString(), "https://www.nesine.com/");
                 if ("sportsbookv2.iddaa.com".equals(h)) return vekil(u.toString(), "https://www.iddaa.com/");
                 if ("apistats.nesine.com".equals(h)) return vekil(u.toString(), "https://istatistik.nesine.com/");
+                if ("www.football-data.co.uk".equals(h) || "football-data.co.uk".equals(h))
+                    return vekil(u.toString(), "https://www.football-data.co.uk/");
                 return null;
             }
 
