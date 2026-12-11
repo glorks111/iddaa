@@ -500,19 +500,19 @@ function anomaliBolum(an) {
     <div><b>${an.arbitraj_sayisi || 0}</b><small>arbitraj</small></div></div>`);
   for (const x of an.ayni || []) {
     h.push(`<div class="anomali"><div class="a-ust">Aynı olay · farklı fiyat · fark %${Math.round(x.fark * 100)}</div>
-      <div class="a-ana">${esc(x.fiyatlar[0].ad)} (olasılık ${yuzde(x.p)})</div>
+      <div class="a-ana">${esc(x.fiyatlar[0].ad)} <span class="oran-rozet">${oran(x.fiyatlar[0].oran)}</span>${ihtimal(x.p)}</div>
       <div class="fiyatlar">${x.fiyatlar.map((f) => `<div><span>${esc(f.pazar)} → ${esc(f.ad)}</span><b>${oran(f.oran)}</b></div>`).join("")}</div>
       ${aciklaAyni(x)}</div>`);
   }
   for (const s of an.deger || []) {
     h.push(`<div class="anomali deger"><div class="a-ust">Cömert fiyat · değer tarafı</div>
-      <div class="a-ana">${esc(s.ad)} <span class="oran-rozet">${oran(s.oran)}</span></div>
-      <div class="a-alt">${esc(s.pazar)} · olasılık ${yuzde(s.p)} · adil oran ${oran(s.adil)} · sitenin ortalama fiyatından <b>%${Math.round(s.goreli * 100)}</b> daha iyi</div>${aciklaDeger(s)}</div>`);
+      <div class="a-ana">${esc(s.ad)} <span class="oran-rozet">${oran(s.oran)}</span>${ihtimal(s.p)}</div>
+      <div class="a-alt">${esc(s.pazar)} · adil oran ${oran(s.adil)} · sitenin ortalama fiyatından <b>%${Math.round(s.goreli * 100)}</b> daha iyi</div>${aciklaDeger(s)}</div>`);
   }
   for (const s of an.surpriz || []) {
     h.push(`<div class="anomali surpriz"><div class="a-ust">Sürpriz · yüksek oranlı</div>
-      <div class="a-ana">${esc(s.ad)} <span class="oran-rozet">${oran(s.oran)}</span></div>
-      <div class="a-alt">${esc(s.pazar)} · olasılık ${yuzde(s.p)} · adil oran ${oran(s.adil)} · sitenin ortalama fiyatından <b>%${Math.round(s.goreli * 100)}</b> daha iyi</div>${aciklaSurpriz(s)}</div>`);
+      <div class="a-ana">${esc(s.ad)} <span class="oran-rozet">${oran(s.oran)}</span>${ihtimal(s.p)}</div>
+      <div class="a-alt">${esc(s.pazar)} · adil oran ${oran(s.adil)} · sitenin ortalama fiyatından <b>%${Math.round(s.goreli * 100)}</b> daha iyi</div>${aciklaSurpriz(s)}</div>`);
   }
   for (const x of an.mantik || []) {
     h.push(`<div class="anomali"><div class="a-ust">Mantık hatası</div><div class="a-alt">${esc(x)}</div><div class="acikla">👉 Sitenin iki oranı mantıken birbiriyle çelişiyor (biri diğerinden düşük olamaz ama öyle). Genelde kısa sürede düzeltilir.</div></div>`);
@@ -533,6 +533,11 @@ function aciklaDeger(s) {
 
 function aciklaSurpriz(s) {
   return `<div class="acikla">👉 Tutma ihtimali düşük (<b>${yuzde(s.p)}</b>, yani 100 maçta ~${Math.round(s.p * 100)} kez), ama oranı bu ihtimale göre sitedeki diğer bahislerden cömert. Az parayla, çoğu zaman kaybedeceğini bilerek oynanır.</div>`;
+}
+
+function ihtimal(p) {
+  const y = Math.round(p * 100), c = y >= 60 ? "yuksek" : y >= 35 ? "orta" : "dusuk";
+  return `<div class="ihtimal ${c}"><span>Gelme ihtimali</span><b>%${y}</b><i><u style="width:${Math.max(2, y)}%"></u></i><small>100 maçta ~${y} kez</small></div>`;
 }
 
 function anomaliSay(an) {
