@@ -134,8 +134,8 @@ const Motor = {
 };
 
 // ================================================================ maç listesi
-// varsayılan: bültendeki BÜTÜN maçlar; "sadece derin" seçimi hatırlanır
-const Liste = { gun: null, ara: "", derin: (() => { try { return localStorage.getItem("sadeceDerin") === "1"; } catch (e) { return false; } })() };
+// bültendeki BÜTÜN maçlar listelenir (pazar sayısına göre filtre yok)
+const Liste = { gun: null, ara: "" };
 
 function macKart(m) {
   const derin = m.pazar >= DERIN_PAZAR;
@@ -167,11 +167,11 @@ function listeCiz() {
   for (const m of maclar) if (!gunler.includes(m.gun)) { gunler.push(m.gun); gunAd[m.gun] = m.gunAd; }
   if (!Liste.gun || !gunler.includes(Liste.gun)) Liste.gun = gunler[0];
   $("gunler").innerHTML = gunler.map((g) => {
-    const sayi = maclar.filter((m) => m.gun === g && (!Liste.derin || m.pazar >= DERIN_PAZAR)).length;
+    const sayi = maclar.filter((m) => m.gun === g).length;
     return `<button class="gun ${g === Liste.gun ? "secili" : ""}" data-gun="${g}"><b>${esc(gunEtiket(g, gunAd[g]))}</b><small>${g.slice(0, 5)} · ${sayi} maç</small></button>`;
   }).join("");
   const ara = Liste.ara.toLocaleLowerCase("tr");
-  const secili = maclar.filter((m) => (ara ? true : m.gun === Liste.gun) && (!Liste.derin || m.pazar >= DERIN_PAZAR) &&
+  const secili = maclar.filter((m) => (ara ? true : m.gun === Liste.gun) &&
     (!ara || (m.ev + " " + m.dep + " " + m.lig).toLocaleLowerCase("tr").includes(ara)));
   // lig gruplarına ayır (ilk maçın saatine göre sıralı)
   const gruplar = [];
@@ -184,8 +184,8 @@ function listeCiz() {
   $("maclar").innerHTML = gruplar.length ? gruplar.map((g) => `<div class="lig">
       <div class="lig-baslik">${bayrak(g.cc)} ${esc(g.lig)}${g.gun ? " · " + esc(g.gun.slice(0, 5)) : ""}</div>
       ${g.maclar.map(macKart).join("")}</div>`).join("")
-    : `<p class="bilgi">${ara ? "Aramaya uyan maç yok." : "Bu gün için maç yok."}${Liste.derin ? " “Sadece derin analizli maçlar” filtresini kapatarak bütün maçları görebilirsin." : ""}</p>`;
-  $("bultenDurum").textContent = `Nesine bülteni · ${maclar.length} futbol maçının hepsi${Liste.derin ? ` (filtre açık: yalnızca ${DERIN_PAZAR}+ pazarlı maçlar gösteriliyor)` : ""} · güncelleme ${zamanYazi(Bulten.zaman).slice(6)} · maça dokun, analiz başlasın`;
+    : `<p class="bilgi">${ara ? "Aramaya uyan maç yok." : "Bu gün için maç yok."}</p>`;
+  $("bultenDurum").textContent = `Nesine bülteni · ${maclar.length} futbol maçının hepsi · güncelleme ${zamanYazi(Bulten.zaman).slice(6)} · maça dokun, analiz başlasın`;
 }
 
 async function listeYukle(zorla) {
@@ -603,12 +603,6 @@ $("gunler").addEventListener("click", (e) => {
   window.scrollTo({ top: 0 });
 });
 $("ara").addEventListener("input", () => { Liste.ara = $("ara").value.trim(); listeCiz(); });
-$("sadeceDerin").checked = Liste.derin;
-$("sadeceDerin").addEventListener("change", () => {
-  Liste.derin = $("sadeceDerin").checked;
-  try { localStorage.setItem("sadeceDerin", Liste.derin ? "1" : "0"); } catch (e) {}
-  listeCiz();
-});
 $("yenile").onclick = () => listeYukle(true);
 $("raporGeri").onclick = () => raporKapat();
 $("raporPaylas").onclick = () => {
@@ -665,6 +659,7 @@ $("hakBaslik").addEventListener("click", () => {
 });
 
 // ---------------------------------------------------------------- açılış
+try { localStorage.removeItem("sadeceDerin"); } catch (e) {}
 try { localStorage.removeItem("gecmis_v2"); } catch (e) {}  // eski sürümlerin sakladığı raporlar silinir
 if (hakVar()) { hakOku(); hakCiz(); }
 listeYukle(false);
