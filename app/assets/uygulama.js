@@ -77,8 +77,77 @@ function maclariCikar(j) {
     });
   }
   maclar.sort((a, b) => a.esd - b.esd || a.so - b.so);
+  try { oranKaydet(maclar); } catch (e) { console.log("oran takibi: " + e.message); }
   return maclar;
 }
+
+// ================================================================ oran hareketi takibi
+// Nesine bülteni açılış oranı vermez: uygulama her maçın oranlarını İLK GÖRDÜĞÜ anda telefona kaydeder ve
+// sonraki her bülten yüklemesinde güncel oranla karşılaştırır. Sert düşüş = o sonuca para girmiş / bilgi gelmiş.
+const TAKIP_ANAHTAR = "oranTakip_v1";
+const TAKIP_ADLAR = ["MS 1", "MS X", "MS 2", "2.5 Alt", "2.5 Üst", "KG Var", "KG Yok"];
+const DUSUS_ESIK = 0.08;          // %8 ve üstü düşüş işaretlenir
+const DUSUS_SERT = 0.15;          // %15 ve üstü "sert"
+const Takip = { veri: null };
+
+function takipOku() {
+  if (Takip.veri) return Takip.veri;
+  try { Takip.veri = JSON.parse(localStorage.getItem(TAKIP_ANAHTAR)) || {}; } catch (e) { Takip.veri = {}; }
+  return Takip.veri;
+}
+
+function oranlar7(m) { return [m.ms[0], m.ms[1], m.ms[2], m.alt, m.ust, m.kgVar, m.kgYok]; }
+
+function oranKaydet(maclar) {
+  const t = takipOku(), simdi = Date.now(), var_ = {};
+  for (const m of maclar) {
+    const o = oranlar7(m);
+    if (!o.some((x) => x)) continue;
+    var_[m.no] = 1;
+    const k = t[m.no];
+    if (!k) { t[m.no] = { t0: simdi, a: o, s: o, ts: simdi, esd: m.esd }; continue; }
+    // ilk kayıtta olmayan pazar sonradan açıldıysa açılış değeri olarak onu al
+    k.a = k.a.map((x, i) => x || o[i]);
+    k.s = o; k.ts = simdi; k.esd = m.esd;
+  }
+  for (const no in t) if ((t[no].esd || 0) < simdi - 6 * 3600000 && !var_[no]) delete t[no];
+  try { localStorage.setItem(TAKIP_ANAHTAR, JSON.stringify(t)); } catch (e) { /* yer yoksa geç */ }
+}
+
+// maçın en büyük oran düşüşü: {ad, ilk, simdi, dusus, saat} ya da null
+function hareket(no) {
+  const k = takipOku()[no];
+  if (!k) return null;
+  const liste = [];
+  k.a.forEach((a, i) => {
+    const s = k.s[i];
+    if (a && s && a > 1) liste.push({ ad: TAKIP_ADLAR[i], ilk: a, simdi: s, dusus: 1 - s / a });
+  });
+  liste.sort((x, y) => y.dusus - x.dusus);
+  return { liste, en: liste[0] && liste[0].dusus >= DUSUS_ESIK ? liste[0] : null, saat: (k.ts - k.t0) / 3600000, t0: k.t0 };
+}
+
+function dususRozet(no) {
+  const h = hareket(no);
+  if (!h || !h.en) return "";
+  const x = h.en;
+  const kisa = x.ad.replace("MS ", "").replace("2.5 ", "").replace("KG Var", "KG V").replace("KG Yok", "KG Y");
+  return `<div class="dusus-rozet ${x.dusus >= DUSUS_SERT ? "sert" : ""}">${x.dusus >= DUSUS_SERT ? "🚨" : "📉"} ${esc(kisa)}: ${oran(x.ilk)}→${oran(x.simdi)} −%${Math.round(x.dusus * 100)}</div>`;
+}
+
+function hareketBolum(no) {
+  const h = hareket(no);
+  if (!h) return "";
+  const sure = h.saat < 1 ? "1 saatten az süredir" : `${Math.round(h.saat)} saattir`;
+  const degisen = h.liste.filter((x) => Math.abs(x.dusus) >= 0.02);
+  const satir = (x) => `<div class="hareket-satir ${x.dusus >= DUSUS_SERT ? "sert" : x.dusus >= DUSUS_ESIK ? "dusen" : x.dusus <= -0.02 ? "yukselen" : ""}">
+    <span>${esc(x.ad)}</span><b>${oran(x.ilk)} → ${oran(x.simdi)}</b><em>${x.dusus > 0 ? "−" : "+"}%${Math.abs(Math.round(x.dusus * 100))}</em></div>`;
+  return `<div class="tahmin hareket"><div class="tahmin-ust"><span class="tahmin-ad">📉 Oran hareketi</span><span class="yuzde">${sure} izleniyor</span></div>
+    ${degisen.length ? degisen.map(satir).join("") : '<div class="ek" style="margin-top:0">İlk görüldüğünden beri ana oranlarda kayda değer değişiklik yok.</div>'}
+    ${h.en ? `<div class="ek"><b>${esc(h.en.ad)}</b> oranı %${Math.round(h.en.dusus * 100)} düştü: bu sonuca para girmiş ya da yeni bilgi (sakatlık, kadro) gelmiş olabilir. Şike kanıtı değildir.</div>` : ""}
+    <div class="ek soluk">Uygulama oranları maçı ilk gördüğü anda kaydeder; uygulamayı ne kadar sık açarsan takip o kadar uzun olur. Test (48 bin maç): oranı %20+ düşen maçlarda sonuç kapanış oranının beklediği kadar geldi; yani düşüşten <b>sonra</b> oynamak avantaj sağlamadı, düşen oran zaten doğru fiyattır.</div></div>`;
+}
+
 
 // ================================================================ analiz motoru
 // Önce arka plan iş parçacığı (Web Worker) denenir: arayüz hiç donmaz. Olmazsa ana iş parçacığında, yalnızca
@@ -137,7 +206,7 @@ const Motor = {
 
 // ================================================================ maç listesi
 // bültendeki BÜTÜN maçlar listelenir (pazar sayısına göre filtre yok)
-const Liste = { gun: null, ara: "" };
+const Liste = { gun: null, ara: "", dusen: false };
 
 function macKart(m) {
   const derin = m.pazar >= DERIN_PAZAR;
@@ -148,7 +217,7 @@ function macKart(m) {
   return `<div class="mac" data-no="${m.no}">
     <span class="derin${derin ? "" : " az"}">${m.pazar} PAZAR</span>
     <div class="saat"><b>${esc(m.saat)}</b><small>MBS ${esc(m.mbs || "-")}</small></div>
-    <div class="takimlar"><div>${esc(m.ev)}</div><div>${esc(m.dep)}</div><small>${esc(alt.join(" · ") || m.pazar + " pazar")}</small></div>
+    <div class="takimlar"><div>${esc(m.ev)}</div><div>${esc(m.dep)}</div><small>${esc(alt.join(" · ") || m.pazar + " pazar")}</small>${dususRozet(m.no)}</div>
     <div class="oranlar">${ms}</div>
   </div>`;
 }
@@ -173,8 +242,19 @@ function listeCiz() {
     return `<button class="gun ${g === Liste.gun ? "secili" : ""}" data-gun="${g}"><b>${esc(gunEtiket(g, gunAd[g]))}</b><small>${g.slice(0, 5)} · ${sayi} maç</small></button>`;
   }).join("");
   const ara = Liste.ara.toLocaleLowerCase("tr");
-  const secili = maclar.filter((m) => (ara ? true : m.gun === Liste.gun) &&
+  let secili = maclar.filter((m) => (ara || Liste.dusen ? true : m.gun === Liste.gun) &&
     (!ara || (m.ev + " " + m.dep + " " + m.lig).toLocaleLowerCase("tr").includes(ara)));
+  const dusenSayi = maclar.filter((m) => { const h = hareket(m.no); return h && h.en; }).length;
+  $("dusenBtn").textContent = Liste.dusen ? "✕ Tüm maçlar" : `📉 Oranı düşenler (${dusenSayi})`;
+  $("dusenBtn").classList.toggle("acik", Liste.dusen);
+  if (Liste.dusen) {
+    secili = secili.filter((m) => { const h = hareket(m.no); return h && h.en; })
+      .sort((a, b) => hareket(b.no).en.dusus - hareket(a.no).en.dusus);
+    $("maclar").innerHTML = secili.length ? `<div class="lig"><div class="lig-baslik">📉 Oranı en çok düşenler · ilk görüldüğü andan bu yana</div>${secili.map(macKart).join("")}</div>`
+      : `<p class="bilgi">Henüz oranı %${Math.round(DUSUS_ESIK * 100)}+ düşen maç yok. Uygulama oranları ilk açılışta kaydeder; birkaç saat sonra tekrar bak.</p>`;
+    $("bultenDurum").textContent = `Oran takibi · ${Object.keys(takipOku()).length} maç izleniyor`;
+    return;
+  }
   // lig gruplarına ayır (ilk maçın saatine göre sıralı)
   const gruplar = [];
   const indeks = {};
@@ -448,6 +528,7 @@ function ozetHtml(r) {
     h.push(`<div class="banko yok"><div class="tahmin-ad">🛡️ En sağlam seçim</div><div class="ek">Bu maçta model ve geçmişin birlikte %60'ın üstünde verdiği 1.20+ oranlı seçim yok: sıkı maç, kupona koymadan önce iki kez düşün.</div></div>`);
   }
   if (o.kaynaklar && o.kaynaklar.length) h.push(kaynakBolum(o.kaynaklar));
+  h.push(hareketBolum(m.no));
   if (o.fark && (o.fark.artik.length || o.fark.eksik.length)) h.push(farkBolum(o.fark));
   if (o.ms) {
     const p = o.ms.olasilik, sec = o.ms.secim.ad;
@@ -746,6 +827,7 @@ $("gunler").addEventListener("click", (e) => {
 });
 $("ara").addEventListener("input", () => { Liste.ara = $("ara").value.trim(); listeCiz(); });
 $("yenile").onclick = () => listeYukle(true);
+$("dusenBtn").onclick = () => { Liste.dusen = !Liste.dusen; listeCiz(); window.scrollTo({ top: 0 }); };
 document.querySelectorAll("#altMenu button").forEach((b) => (b.onclick = () => ekranGoster(b.dataset.ekran)));
 $("gecmis").addEventListener("click", (e) => {
   if (!gecmisAcik()) return;

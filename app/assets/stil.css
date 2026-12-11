@@ -286,3 +286,11 @@ details.detay[open] > summary::after { content:"－"; }
 .fark-sag span { display:block; font-size:11.5px; color:var(--soluk); }
 .fark-satir > div:first-child { flex-shrink:0; white-space:nowrap; }
 .fark-sag b.p-yuksek { color:var(--yesil) !important; } .fark-sag b.p-orta { color:var(--sari) !important; } .fark-sag b.p-dusuk { color:var(--soluk) !important; }
+.dusen-btn.acik { color:var(--kirmizi); }
+.dusus-rozet { display:inline-block; margin-top:4px; font-size:11.5px; font-weight:700; color:var(--sari); background:rgba(251,191,36,.12); border-radius:8px; padding:2px 7px; }
+.dusus-rozet.sert { color:var(--kirmizi); background:rgba(244,63,94,.14); }
+.hareket-satir { display:flex; align-items:center; gap:10px; padding:7px 10px; border-radius:10px; background:var(--kart2); margin-bottom:5px; font-size:14px; }
+.hareket-satir span { flex:1; color:var(--soluk); }
+.hareket-satir em { font-style:normal; font-weight:800; min-width:48px; text-align:right; }
+.hareket-satir.dusen em { color:var(--sari); } .hareket-satir.sert em { color:var(--kirmizi); } .hareket-satir.yukselen em { color:var(--soluk); }
+.mac .takimlar div.dusus-rozet { font-size:11px; font-weight:700; white-space:normal; overflow:visible; max-width:100%; box-sizing:border-box; }
