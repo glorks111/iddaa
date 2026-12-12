@@ -86,7 +86,7 @@ def dunya_ozet(metinler):
     return out
 
 
-def kambi_ozet(ham):
+def kambi_ozet(ham, simdi=None):
     """Kambi oran servisi (Unibet vb. Avrupa bürolarının ortak altyapısı) -> sade liste.
     Tarih Türkiye saatine göre (UTC+3); e-spor maçları atılır."""
     out = []
@@ -94,6 +94,10 @@ def kambi_ozet(ham):
         ev = e.get("event") or {}
         yol = [p.get("englishName", "") for p in ev.get("path") or []]
         if any("Esports" in y for y in yol) or not ev.get("homeName") or not ev.get("start"):
+            continue
+        # başlamış maçlar atılır: listede canlı oranlarıyla gelirler, maç öncesi karşılaştırmayı bozarlar
+        bas = calendar.timegm(time.strptime(ev["start"][:19], "%Y-%m-%dT%H:%M:%S"))
+        if ev.get("state") == "STARTED" or bas <= (simdi or time.time()):
             continue
         ms = au = None
         for b in e.get("betOffers") or []:
@@ -109,7 +113,7 @@ def kambi_ozet(ham):
         p = _adil([x if x > 1.0001 else None for x in ms]) if ms else None
         if not p:
             continue
-        t = time.gmtime(calendar.timegm(time.strptime(ev["start"][:19], "%Y-%m-%dT%H:%M:%S")) + 3 * 3600)
+        t = time.gmtime(bas + 3 * 3600)
         tarih = time.strftime("%d.%m.%Y", t)
         out.append({"tarih": tarih, "saat": time.strftime("%H:%M", t), "ev": ev["homeName"], "dep": ev["awayName"],
                     "lig": " / ".join(yol[1:3]), "ms": p,
@@ -184,7 +188,7 @@ def main():
     if os.path.exists(kambi_yol):
         try:
             with open(kambi_yol, encoding="utf-8") as f:
-                k = kambi_ozet(json.load(f))
+                k = kambi_ozet(json.load(f), simdi)
             detay = {}
             try:
                 with open(os.path.join(dizin, "kambi_detay.json"), encoding="utf-8") as f:

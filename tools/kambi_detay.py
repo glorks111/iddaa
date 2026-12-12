@@ -105,7 +105,7 @@ def main():
         if any("Esports" in p.get("englishName", "") for p in ev.get("path") or []) or not ev.get("start"):
             continue
         bas = calendar.timegm(time.strptime(ev["start"][:19], "%Y-%m-%dT%H:%M:%S"))
-        if simdi - 600 < bas < simdi + saat * 3600:
+        if ev.get("state") != "STARTED" and simdi < bas < simdi + saat * 3600:
             idler.append(ev["id"])
     out = {}
     with ThreadPoolExecutor(4) as h:
