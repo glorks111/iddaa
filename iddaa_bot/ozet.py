@@ -153,7 +153,7 @@ def ozet_verisi(a):
 
     # ---------------------------------------------- oran kombinasyonları (aynı oranlı eski maçlar)
     try:
-        k = _kombinasyon(bul, pg)
+        k = _kombinasyon(bul, pg, m)
         if k:
             sonuc["kombinasyon"] = k
     except Exception:  # noqa: BLE001
@@ -644,7 +644,20 @@ def _ah_hesap(pg):
     return en
 
 
-def _kombinasyon(bul, pg):
+def _us_adil(oranlar, toplam=1):
+    """Kâr payını üs yöntemiyle ayıkla: sum((1/o)^k) = toplam olacak k (uzak ihtimalleri orantılıdan az şişirir)."""
+    q = [1 / o for o in oranlar]
+    lo, hi = 1.0, 3.0
+    for _ in range(40):
+        k = (lo + hi) / 2
+        if sum(x ** k for x in q) > toplam:
+            lo = k
+        else:
+            hi = k
+    return [x ** ((lo + hi) / 2) for x in q]
+
+
+def _kombinasyon(bul, pg, m=None):
     """Nesine oranlarının (MS 1-X-2, 2.5 Alt/Üst, Asya handikap karşılığı, ilk görülen açılış oranları) bütün
     1'li…4'lü kombinasyonları: her birinde o oranları aynı olan geçmiş maçların sonuçları.
     Not: sapmalar "fırsat" olarak işaretlenmez. Geri test (2023-07 sonrası 25 bin maç, kombinasyonlar yalnız
@@ -672,6 +685,30 @@ def _kombinasyon(bul, pg):
             deger[k], oran[k] = v, x
     if au_a and all(au_a) and pu is not None:
         deger["Üa"], oran["Üa"] = adil([au_a[1], au_a[0]])[0], au_a[1]
+    # Nesine'nin diğer pazarları (1.5/3.5 Üst, KG, İY, İY/MS, handikap…): türetilmiş tabloyla karşılaştırılacak
+    # adil olasılık. Kâr payı "üs yöntemiyle" ayıklanır (orantılı yöntem uzak ihtimalleri şişirir).
+    turev_ad = set(G.yukle().get("tablo_adlar") or [])
+    for pz in (m or {}).get("pazarlar", []):
+        sov = pz.get("sov") or 0
+        sv = ("%g" % sov) if sov else "0"
+        on = f"{pz['st']}|{sv}|"
+        if not any(a.startswith(on) for a in turev_ad):
+            continue
+        o = sorted(pz["oranlar"], key=lambda x: x["n"])
+        if not o or any(x["oran"] <= 1.0001 for x in o):
+            continue
+        ps = _us_adil([x["oran"] for x in o], 2 if pz["st"] == 77 else 1)
+        for i, (x, pv) in enumerate(zip(o, ps)):
+            k = on + str(i)
+            if k in turev_ad and 0.06 <= pv <= 0.97 and k not in deger:
+                deger[k], oran[k] = pv, x["oran"]
+    if p1 is not None:  # çifte şans: gerçek 1-X-2'den (Nesine ÇŞ oranı varsa onun olasılığı)
+        cs = next((pz for pz in (m or {}).get("pazarlar", []) if pz["st"] == 92), None)
+        if cs and len(cs["oranlar"]) == 3 and all(x["oran"] > 1.0001 for x in cs["oranlar"]):
+            o = sorted(cs["oranlar"], key=lambda x: x["n"])
+            for i, (x, pv) in enumerate(zip(o, _us_adil([x["oran"] for x in o], 2))):
+                if 0.06 <= pv <= 0.97:
+                    deger[f"92|0|{i}"], oran[f"92|0|{i}"] = pv, x["oran"]
     liste = G.kombinasyonlar(deger)
     if not liste:
         return None

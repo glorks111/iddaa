@@ -42,9 +42,27 @@ def yukle(yol=None):
         db["ou"] = np.ones(len(db["t"]), dtype=np.int64)
     db["X"] = np.stack([db["p1"], db["p2"], db["pu"]], 1) / OLCEK
     db["ligler"], db["takimlar"], db["olusturma"] = ham["ligler"], ham["takimlar"], ham.get("olusturma", "")
+    if ham.get("tablo") and "li" in db:  # türetilmiş oranlar: her maçın (λ ev, λ dep) noktası ve o noktanın olasılıkları
+        db["tablo_adlar"] = ham["tablo"]["adlar"]
+        db["tablo"] = np.array(ham["tablo"]["d"], dtype=np.float32) / 1000.0
+    _kodlar(db)
     db["n"] = len(db["t"])
     _DB = db
     return db
+
+
+def _kodlar(db):
+    """Kombinasyon istatistiği için maç başına sonuç kodları (bincount ile hızlı sayım)."""
+    fh, fa, hh, ha = db["fh"], db["fa"], db["hh"], db["ha"]
+    r = lambda a, b: np.where(a > b, 0, np.where(a == b, 1, 2))  # noqa: E731
+    db["k_ms"] = r(fh, fa)
+    db["k_iyv"] = (hh >= 0) & (ha >= 0)
+    db["k_iy"] = np.where(db["k_iyv"], r(hh, ha), 3)                      # 3: ilk yarı skoru yok
+    db["k_iyms"] = np.where(db["k_iyv"], db["k_iy"] * 3 + db["k_ms"], 9)  # 9: yok
+    db["k_t"] = np.minimum(fh + fa, 9)
+    db["k_kg"] = (fh > 0) & (fa > 0)
+    db["k_iy05"] = db["k_iyv"] & ((hh + ha) > 0)
+    db["k_skor"] = np.where((fh <= 5) & (fa <= 5), fh * 6 + fa, 36)
 
 
 def benzerler(p1, p2, pu, k=K_VARSAYILAN, maske=None, db=None):
@@ -200,64 +218,89 @@ KOMB_AD = {"1": "MS 1", "X": "MS X", "2": "MS 2", "Ü": "2.5 Üst", "AH": "Asya 
 _KOMB_SUTUN = {"1": "p1", "X": "p0", "2": "p2", "Ü": "pu", "1a": "a1", "Xa": "a0", "2a": "a2", "Üa": "au_a"}
 
 
+SONUC_ADLAR = (["MS 1", "MS X", "MS 2", "1.5 Üst", "2.5 Üst", "3.5 Üst", "KG Var", "İY 1", "İY X", "İY 2", "İY 0.5 Üst"]
+               + [f"İY/MS {a}/{b}" for a in "1X2" for b in "1X2"])
+
+
 def _komb_sonuc(idx, db):
-    fh, fa, hh, ha = db["fh"][idx], db["fa"][idx], db["hh"][idx], db["ha"][idx]
     n = len(idx)
-    T = fh + fa
-    iyv = (hh >= 0) & (ha >= 0)
-    r = lambda a, b: np.where(a > b, "1", np.where(a == b, "X", "2"))  # noqa: E731
-    ms, iy = r(fh, fa), r(hh, ha)
+    ms = np.bincount(db["k_ms"][idx], minlength=3) / n
+    t = np.bincount(db["k_t"][idx], minlength=10)
+    iyv = db["k_iyv"][idx]
     ni = max(int(iyv.sum()), 1)
-    s = {"MS 1": (ms == "1").mean(), "MS X": (ms == "X").mean(), "MS 2": (ms == "2").mean(),
-         "1.5 Üst": (T > 1.5).mean(), "2.5 Üst": (T > 2.5).mean(), "3.5 Üst": (T > 3.5).mean(),
-         "KG Var": ((fh > 0) & (fa > 0)).mean(),
-         "İY 1": ((iy == "1") & iyv).sum() / ni, "İY X": ((iy == "X") & iyv).sum() / ni, "İY 2": ((iy == "2") & iyv).sum() / ni,
-         "İY 0.5 Üst": (((hh + ha) > 0) & iyv).sum() / ni}
-    for a in "1X2":
-        for b in "1X2":
-            s[f"İY/MS {a}/{b}"] = ((iy == a) & (ms == b) & iyv).sum() / ni
-    s = {k: round(float(v), 4) for k, v in s.items()}
-    sk = {}
-    for h, a in zip(fh.tolist(), fa.tolist()):
-        k = f"{h}-{a}"
-        sk[k] = sk.get(k, 0) + 1
-    skor = [{"skor": k, "p": round(v / n, 4)} for k, v in sorted(sk.items(), key=lambda x: -x[1])[:4]]
+    iy = np.bincount(db["k_iy"][idx], minlength=4)[:3] / ni
+    iyms = np.bincount(db["k_iyms"][idx], minlength=10)[:9] / ni
+    d = [ms[0], ms[1], ms[2], t[2:].sum() / n, t[3:].sum() / n, t[4:].sum() / n, db["k_kg"][idx].mean(),
+         iy[0], iy[1], iy[2], db["k_iy05"][idx].sum() / ni] + list(iyms)
+    s = {k: round(float(v), 4) for k, v in zip(SONUC_ADLAR, d)}
+    sk = np.bincount(db["k_skor"][idx], minlength=37)[:36]
+    en = np.argsort(-sk)[:3]
+    skor = [{"skor": f"{i // 6}-{i % 6}", "p": round(float(sk[i] / n), 4)} for i in en if sk[i]]
     return s, skor
 
 
+def _pazar(k):
+    """değişkenin pazarı (aynı pazardan iki sonuç ikili kombinasyon yapılmaz)"""
+    if k in ("1", "X", "2"):
+        return "MS"
+    if k in ("1a", "Xa", "2a"):
+        return "MSa"
+    return k.rsplit("|", 1)[0] if "|" in k else k
+
+
 def kombinasyonlar(deger, db=None, ornek=2):
-    """deger: {"1": p, "X": p, "2": p, "Ü": p|None, "AH": (çizgi, ev olasılığı)|None, "1a"…"Üa": açılış p|None}.
-    Verilen oranların 1'li … KOMB_EN_COK'lu bütün kombinasyonları (1-X-2'nin üçü birden gereksiz: ikisi üçüncüyü
-    belirler). Her kombinasyonda o oranları AYNI olan geçmiş maçların sonuçları."""
+    """deger: {"1": p, "X": p, "2": p, "Ü": p|None, "AH": (çizgi, ev olasılığı)|None, "1a"…"Üa": açılış p|None,
+    "MST|SOV|i": Nesine'nin diğer pazarlarından adil olasılık (türetilmiş tabloyla karşılaştırılır)}.
+    Üretilen: tekliler, BÜTÜN ikililer (aynı pazardan iki sonuç hariç) ve gerçek oranların (1-X-2, 2.5, AH,
+    açılışlar) 3'lü ve 4'lü kombinasyonları. Her birinde o oranları aynı olan geçmiş maçların sonuçları."""
     from itertools import combinations
     db = db or yukle()
     if db is None:
         return None
-    var = [k for k in KOMB_AD if deger.get(k) is not None and (k == "AH" or k in _KOMB_SUTUN and _KOMB_SUTUN[k] in db)]
-    if "AH" in var and "ahc" not in db:
-        var.remove("AH")
-    # oran sayısı arttıkça aralık genişler (1'li ±0.6 puan … 4'lü ±1.8 puan): dar aralıkta 3'lü/4'lü eşleşme kalmaz
+    gercek = [k for k in KOMB_AD if deger.get(k) is not None and (k == "AH" or _KOMB_SUTUN.get(k) in db)]
+    if "AH" in gercek and "ahc" not in db:
+        gercek.remove("AH")
+    tablo_ix = {a: i for i, a in enumerate(db.get("tablo_adlar") or [])}
+    turev = [k for k in deger if k in tablo_ix and deger[k] is not None]
+    if "92|0|0" in deger:  # çifte şans gerçek 1-X-2'den
+        turev += [k for k in ("92|0|0", "92|0|1", "92|0|2") if deger.get(k) is not None]
+    KAT = {1: 1.0, 2: 1.5, 3: 2.2, 4: 3.0}
+    TUREV_TOL = 0.01
+
     def _maske(k, kat):
         if k == "AH":
             cizgi, p = deger["AH"]
             return (db["ahc"] == int(round(cizgi * 4))) & (np.abs(db["ahp"] - p) <= KOMB_AH_TOL * kat)
+        if k in tablo_ix:
+            tm = np.abs(db["tablo"][:, tablo_ix[k]] - deger[k]) <= TUREV_TOL * kat
+            return tm[db["li"]]
+        if k.startswith("92|"):
+            i = int(k[-1])
+            v = (db["p1"] + db["p0"], db["p1"] + db["p2"], db["p0"] + db["p2"])[i]
+            return np.abs(v - deger[k]) <= KOMB_TOL * 1.5 * kat
         m = np.abs(db[_KOMB_SUTUN[k]] - deger[k]) <= KOMB_TOL * kat
         return m & (db["ou"] == 1) if k == "Ü" else m
-    KAT = {1: 1.0, 2: 1.5, 3: 2.2, 4: 3.0}
-    maske = {r: {k: _maske(k, KAT[r]) for k in var} for r in KAT}
+    hepsi = gercek + turev
+    ix = {r: {k: np.flatnonzero(_maske(k, KAT[r])) for k in (hepsi if r <= 2 else gercek)} for r in KAT}
+    adaylar = [(k,) for k in hepsi]
+    adaylar += [c for c in combinations(hepsi, 2) if _pazar(c[0]) != _pazar(c[1])]
+    for r in (3, 4):
+        adaylar += [c for c in combinations(gercek, r)
+                    if not ({"1", "X", "2"} <= set(c) or {"1a", "Xa", "2a"} <= set(c))]
     out = []
-    for r in range(1, KOMB_EN_COK + 1):
-        for komb in combinations(var, r):
-            if {"1", "X", "2"} <= set(komb) or {"1a", "Xa", "2a"} <= set(komb):
-                continue
-            m = maske[r][komb[0]].copy()
-            for k in komb[1:]:
-                m &= maske[r][k]
-            idx = np.flatnonzero(m)
+    for komb in adaylar:
+        r = len(komb)
+        idx = ix[r][komb[0]]
+        for k in komb[1:]:
             if len(idx) < KOMB_MIN_N:
-                continue
-            s, skor = _komb_sonuc(idx, db)
+                break
+            idx = np.intersect1d(idx, ix[r][k], assume_unique=True)
+        if len(idx) < KOMB_MIN_N:
+            continue
+        s, skor = _komb_sonuc(idx, db)
+        x = {"degisken": list(komb), "n": int(len(idx)), "sonuc": s, "skor": skor}
+        if r >= 3 or ornek and r == 1:
             son = idx[np.argsort(-db["t"][idx])][:ornek]
-            out.append({"anahtar": "+".join(komb), "degisken": list(komb), "n": int(len(idx)), "tol": round(KOMB_TOL * KAT[r], 4),
-                        "sonuc": s, "skor": skor, "ornek": ornek_maclar(son, ornek, db)})
+            x["ornek"] = ornek_maclar(son, ornek, db)
+        out.append(x)
     return out

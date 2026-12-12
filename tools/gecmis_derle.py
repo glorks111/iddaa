@@ -143,6 +143,71 @@ def _hareket_ah(r):
     return out
 
 
+# ---------------------------------------------------------------- türetilmiş oranlar (oran kombinasyonları için)
+# Eski veride yalnız 1-X-2 ve 2.5 oranı var. Her maça gol modeli (ev/dep × iki yarı Poisson, Dixon-Coles) ile bir
+# (λ ev, λ dep) noktası atanır: modelin 1-X-2 ve 2.5 Üst olasılıkları maçın gerçek oranlarına en yakın nokta.
+# O noktanın 1.5/3.5 Üst, KG, İY, İY/MS, handikap… olasılıkları maçın "türetilmiş oranı" olur (bürolar da bu
+# pazarları büyük ölçüde 1-X-2 ve 2.5'ten fiyatlar). Tablo yalnız kullanılan noktalarla dosyaya yazılır.
+LAM_ADIM, LAM_MIN, LAM_N = 0.04, 0.10, 91          # 0.10 … 3.70
+TABLO_F, TABLO_RHO = 0.45, -0.05                    # ilk yarı gol payı, Dixon-Coles
+TABLO_ADLAR = (["101|0.5|1", "101|1.5|1", "101|3.5|1", "101|4.5|1", "89|0|0", "88|0|0", "88|0|1", "88|0|2",
+                "36|0|0", "36|0|1", "36|0|2", "60|0.5|1", "60|1.5|1", "603|0.5|1", "603|1.5|1", "604|0.5|1",
+                "604|1.5|1", "722|0.5|1", "723|0.5|1", "720|0|0", "821|0|0"]
+               + [f"90|0|{i}" for i in range(9)] + [f"100|-1|{i}" for i in range(3)] + [f"100|1|{i}" for i in range(3)]
+               + [f"77|0|{i}" for i in range(3)])
+
+
+def _tablo_hesap():
+    """Her (λ ev, λ dep) noktası için [p1, p2, pu] ve TABLO_ADLAR olasılıkları."""
+    import numpy as np
+    from iddaa_bot.model import GOL as g, gol_olasiliklari
+    lam = LAM_MIN + LAM_ADIM * np.arange(LAM_N)
+    r = lambda a, b: np.where(a > b, 0, np.where(a == b, 1, 2))  # noqa: E731
+    iy, ms = r(g.h1, g.a1), r(g.H, g.A)
+    iy2 = r(g.h2, g.a2)
+    mask = {
+        "101|0.5|1": g.T > 0.5, "101|1.5|1": g.T > 1.5, "101|3.5|1": g.T > 3.5, "101|4.5|1": g.T > 4.5,
+        "89|0|0": (g.H > 0) & (g.A > 0), "60|0.5|1": g.T1 > 0.5, "60|1.5|1": g.T1 > 1.5,
+        "603|0.5|1": g.H > 0.5, "603|1.5|1": g.H > 1.5, "604|0.5|1": g.A > 0.5, "604|1.5|1": g.A > 1.5,
+        "722|0.5|1": g.h1 > 0.5, "723|0.5|1": g.a1 > 0.5, "720|0|0": (g.h1 > 0) & (g.a1 > 0),
+        "821|0|0": (g.h2 > 0) & (g.a2 > 0),
+    }
+    for i in range(3):
+        mask[f"88|0|{i}"] = iy == i
+        mask[f"36|0|{i}"] = iy2 == i
+        mask[f"100|-1|{i}"] = r(g.H - 1, g.A) == i
+        mask[f"100|1|{i}"] = r(g.H + 1, g.A) == i
+    for i, (a, b) in enumerate([(a, b) for a in range(3) for b in range(3)]):
+        mask[f"90|0|{i}"] = (iy == a) & (ms == b)
+    cs = [(0, 1), (0, 2), (1, 2)]
+    for i, (a, b) in enumerate(cs):
+        mask[f"77|0|{i}"] = (iy == a) | (iy == b)
+    M = np.stack([mask[k] for k in TABLO_ADLAR], 1).astype(float)
+    temel = np.stack([ms == 0, ms == 2, g.T > 2.5], 1).astype(float)
+    P = np.zeros((LAM_N * LAM_N, 3))
+    D = np.zeros((LAM_N * LAM_N, len(TABLO_ADLAR)))
+    for i, le in enumerate(lam):
+        for j, ld in enumerate(lam):
+            p = gol_olasiliklari(le, ld, TABLO_F, TABLO_RHO)
+            P[i * LAM_N + j] = p @ temel
+            D[i * LAM_N + j] = p @ M
+    return P, D
+
+
+def _tablo_ata(sut):
+    import numpy as np
+    from scipy.spatial import cKDTree
+    P, D = _tablo_hesap()
+    X = np.stack([np.array(sut[k], float) / 10000 for k in ("p1", "p2", "pu")], 1)
+    _, li = cKDTree(P).query(X)
+    kullanilan, yeni = np.unique(li, return_inverse=True)
+    sut["li"] = yeni.astype(int).tolist()
+    hata = np.sqrt(((P[li] - X) ** 2).mean(0))
+    print("türetilmiş oran tablosu:", len(kullanilan), "nokta; 1/2/2.5Ü uyum hatası (RMS)", np.round(hata, 3))
+    return {"adlar": TABLO_ADLAR, "d": [[int(round(v * 1000)) for v in D[k]] for k in kullanilan],
+            "f": TABLO_F, "rho": TABLO_RHO}
+
+
 def _pu_tahmin(sut):
     """Alt/Üst oranı olmayan maçlarda 2.5 Üst olasılığını 1-X-2 olasılıklarından tahmin eder (yalnız benzer maç
     aramasındaki uzaklık için; sonuç istatistikleri gerçek skorlardan). Gerçek olanlar 'ou'=1 ile işaretlenir."""
@@ -210,8 +275,9 @@ def main():
             n += 1
         print("ek", lig, n)
     _pu_tahmin(sut)
+    tablo = _tablo_ata(sut)
     os.makedirs(os.path.dirname(CIKTI), exist_ok=True)
-    veri = {"kaynak": "football-data.co.uk", "ligler": lig_adlari, "takimlar": takimlar, "sutun": sut,
+    veri = {"kaynak": "football-data.co.uk", "ligler": lig_adlari, "takimlar": takimlar, "sutun": sut, "tablo": tablo,
             "olusturma": time.strftime("%Y-%m-%d")}
     with gzip.open(CIKTI, "wt", encoding="utf-8", compresslevel=9) as f:
         json.dump(veri, f, ensure_ascii=False, separators=(",", ":"))

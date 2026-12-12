@@ -107,12 +107,14 @@ Geri test (2023 sonrası 4000 maç): uyumlu tahminler MS favoride %52.6, 2.5 A/�
 
 
 ## Oran kombinasyonları
-`gecmis.kombinasyonlar` (analizde "🧮 Oran kombinasyonları"): maçın 9 oranı (MS 1, X, 2, 2.5 Üst, Asya handikap
-karşılığı [model gol dağılımından], MS 1/X/2 ve 2.5 Üst açılışı [Nesine'de ilk görülen, ≥6 saat önce]) ile kurulan
-bütün 1'li…4'lü kombinasyonlar (1-X-2'nin üçü birden hariç; açık maçta ~200+). Her birinde o oranları aynı
-(kâr payı ayıklanmış olasılık ±0.6 puan, oran sayısı arttıkça ±1.8'e kadar) olan eski maçların sonuçları:
-MS, İY, İY/MS, gol baremleri, KG, skor, örnek maçlar; üstte bütün kombinasyonların ortak görüşü (ortanca, aralık,
-kaç kombinasyonda %60+). Veritabanında açılış/kapanış (109 bin maç) ve Asya handikap (165 bin maç) da var.
+`gecmis.kombinasyonlar` (analizde "🧮 Oran kombinasyonları"): maçın Nesine oranlarıyla kurulan tekli, BÜTÜN ikili
+(aynı pazardan iki sonuç hariç) ve gerçek oranların 3'lü/4'lü kombinasyonları (açık bir maçta ~300-1000); her
+birinde o oranları aynı olan eski maçların sonuçları (MS, İY, İY/MS, gol, KG, skor).
+- Gerçek eski oranlar: MS 1-X-2, 2.5 Alt/Üst, açılış/kapanış (109 bin maç), Asya handikap (165 bin maç).
+- Türetilmiş eski oranlar (`tools/gecmis_derle.py` `_tablo_ata`): 1.5/3.5/4.5 Üst, KG, İY, 2Y, İY/MS, İY ÇŞ, İY ve
+  takım baremleri, İY/2Y KG, H(±1). Her eski maça gol modelinin (iki yarı Poisson + Dixon-Coles, f=0.45) gerçek
+  1-X-2 ve 2.5 Üst oranına en yakın (λ ev, λ dep) noktası atanır (uyum RMS ~0.5-0.8 puan); o noktanın olasılıkları
+  maçın türetilmiş oranıdır. Nesine tarafında kâr payı üs yöntemiyle ayıklanır.
 Geri test (2023-07 sonrası 25 bin maç): kombinasyon piyasadan belirgin ayrıldığında (346 durum) sonuç piyasaya
 uydu; bu yüzden sapmalar fırsat olarak işaretlenmez.
 
