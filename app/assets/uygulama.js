@@ -1140,7 +1140,55 @@ function ekranGoster(id) {
   $("altMenu").classList.toggle("gizli", id === "ekranRapor");
   document.querySelectorAll("#altMenu button").forEach((b) => b.classList.toggle("secili", b.dataset.ekran === id));
   if (id === "ekranGecmis") gecmisCiz();
+  if (id === "ekranOran") oranYukle(false);
 }
+
+// ================================================================ oran analizi (eski "Oran analizi" uygulaması)
+// Sayfa .github/workflows/oran.yml ile günde 3 kez veri/oran/index.html olarak yayınlanır (~5 MB);
+// Cache API'de saklanır, 3 saatten eskiyse yenilenir. Sayfadaki linkler (Excel) dış tarayıcıda açılır.
+const ORAN_KOK = "https://raw.githubusercontent.com/glorks111/iddaa/veri/oran/";
+const Oran = { yuklendi: false, calisiyor: false };
+async function oranYukle(zorla) {
+  if (Oran.calisiyor || (Oran.yuklendi && !zorla)) return;
+  Oran.calisiyor = true;
+  const durum = $("oranDurum");
+  const url = ORAN_KOK + "index.html";
+  let metin = null, alindi = 0;
+  try {
+    const c = window.caches ? await caches.open("oran-analizi") : null;
+    const eski = c ? await c.match(url) : null;
+    if (eski) { alindi = +(eski.headers.get("x-alindi") || 0); metin = await eski.text(); }
+    if (!metin || zorla || Date.now() - alindi > 3 * 3600e3) {
+      durum.textContent = "Oran analizi indiriliyor…";
+      try {
+        const r = await fetch(url + "?t=" + Math.floor(Date.now() / 600e3), { cache: "no-store" });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        metin = await r.text(); alindi = Date.now();
+        if (c) await c.put(url, new Response(metin, { headers: { "content-type": "text/html", "x-alindi": String(alindi) } }));
+      } catch (e) {
+        if (!metin) throw e;
+      }
+    }
+    const ek = `<base href="${ORAN_KOK}"><script>document.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href]");` +
+      `if(!a)return;var h=a.href;if(/^https?:/.test(h)&&h.indexOf("#")!==h.length-1&&!/^#/.test(a.getAttribute("href"))){e.preventDefault();parent.postMessage({oranLink:h},"*");}},true);<\/script>`;
+    metin = /<head[^>]*>/i.test(metin) ? metin.replace(/<head[^>]*>/i, (m) => m + ek) : ek + metin;
+    const f = $("oranCerceve");
+    f.srcdoc = metin;
+    f.classList.remove("gizli");
+    durum.textContent = `Güncelleme: ${zamanYazi(alindi)} · geçmiş maçlarla oran eşleştirmesi`;
+    Oran.yuklendi = true;
+  } catch (e) {
+    durum.textContent = "Oran analizi alınamadı (" + e.message + "). İnternet bağlantını kontrol edip ↻ ile tekrar dene.";
+  } finally {
+    Oran.calisiyor = false;
+  }
+}
+window.addEventListener("message", (e) => {
+  if (e.source === $("oranCerceve").contentWindow && e.data && typeof e.data.oranLink === "string") {
+    location.href = e.data.oranLink; // MainActivity dış adresi tarayıcıda açar
+  }
+});
+$("oranYenile").onclick = () => oranYukle(true);
 
 window.geri = function () {
   if (!$("analizPerde").classList.contains("gizli")) {

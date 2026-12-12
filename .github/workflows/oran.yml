@@ -1,0 +1,83 @@
+name: Oran analizi
+
+# Eski "Oran analizi" uygulaması (oran/ paketi) artık iddaa uygulamasının içinde bir sekme.
+# Nesine bülteni + Avrupa oranları -> geçmiş maçlarla oran kombinasyonu eşleştirmesi.
+# Çıktı veri dalında oran/ klasörüne yazılır (index.html + günün Excel'i + Nesine günlük arşivi);
+# uygulama raw.githubusercontent.com/glorks111/iddaa/veri/oran/index.html adresinden okur.
+# dunya.yml ile aynı eşzamanlılık grubu: veri dalını ikisi aynı anda yeniden yazmasın.
+on:
+  schedule:
+    - cron: '17 5,11,16 * * *'   # TR saatiyle ~08:17, 14:17, 19:17
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dunya
+  cancel-in-progress: false
+
+jobs:
+  analiz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: kod
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Bağımlılıklar
+        run: pip install -r kod/oran/requirements.txt
+
+      - name: Geçmiş oran arşivi önbelleği (football-data CSV)
+        uses: actions/cache@v4
+        with:
+          path: kod/data/fd
+          key: oran-fd-${{ github.run_id }}
+          restore-keys: oran-fd-
+
+      - name: Önceki Nesine arşivi (veri dalı)
+        run: |
+          git clone -q --depth 1 -b veri "https://github.com/${{ github.repository }}.git" veri || mkdir -p veri
+          rm -rf veri/.git
+          mkdir -p kod/data/nesine veri/oran/arsiv
+          cp -n veri/oran/arsiv/*.json.gz kod/data/nesine/ 2>/dev/null || echo "arşiv henüz yok"
+          ls kod/data/nesine | wc -l
+
+      - name: Analiz
+        working-directory: kod
+        run: python -m oran tahmin --guncelle --geritest 1500 --cikti site
+
+      - name: Sayfa kontrolü (JavaScript sözdizimi)
+        run: python kod/araclar/sayfa_kontrol.py kod/site/index.html
+
+      - name: veri dalına yaz
+        run: |
+          set -e
+          # Yazmadan hemen önce veri dalını tazele (dunya.yml bu arada yazmış olabilir)
+          rm -rf veri
+          git clone -q --depth 1 -b veri "https://github.com/${{ github.repository }}.git" veri || mkdir -p veri
+          rm -rf veri/.git
+          mkdir -p veri/oran/arsiv
+          rm -f veri/oran/*.xlsx
+          cp kod/site/index.html kod/site/*.xlsx veri/oran/
+          # Nesine günlük arşivi: son 60 gün
+          cp kod/data/nesine/*.json.gz veri/oran/arsiv/ 2>/dev/null || true
+          SINIR=$(date -u -d '60 days ago' +%Y%m%d)
+          for f in veri/oran/arsiv/*.json.gz; do
+            [ -e "$f" ] && [ "$(basename "$f" .json.gz)" \< "$SINIR" ] && rm -f "$f" || true
+          done
+          ls -la veri/oran | head
+          cd veri
+          git init -q -b veri
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Oran analizi $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" veri
+          du -sh . oran

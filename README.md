@@ -132,3 +132,10 @@ uzak ihtimallerde ve handikapta çıktı). Uygulama bunları raw.githubuserconte
 Şüphe puanı (`supheAnaliz`, uygulama.js): Türk–Avrupa ayrışması (Nesine olasılığı Avrupa'dan 5+ puan yüksek),
 yalnız Nesine'de düşüş (Avrupa'da değişmeden), ters İY/MS (1/2, 2/1) düşüşü, birden çok pazarda düşüş, az pazarlı
 maç, maça az kalması. Kanıt değildir; görüntüler biriktikçe sonuçlarla sınanacak.
+
+## Oran analizi sekmesi (eski "Oran analizi" uygulaması)
+Ayrı uygulama olan Oran analizi (glorks111/idda1) bu depoya taşındı: `oran/` paketi + `araclar/sayfa_kontrol.py`.
+`.github/workflows/oran.yml` günde 3 kez (TR ~08:17, 14:17, 19:17) `python -m oran tahmin --guncelle --geritest 1500 --cikti site`
+çalıştırır, çıktıyı `veri` dalında `oran/` altına yazar (index.html, günün Excel'i, Nesine günlük arşivi, 60 gün).
+Uygulamada alt menüdeki **📊 Oran analizi** sekmesi bu sayfayı açar (3 saat önbellek, ↻ ile yenile; Excel linki tarayıcıda açılır).
+Elle: `pip install -r oran/requirements.txt && python -m oran tahmin --cikti site`.

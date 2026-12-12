@@ -8,3 +8,9 @@ app/uretilen/
 .gradle/
 build/
 local.properties
+data/fd/
+data/nesine/
+data/gecmis.pkl
+data/geritest.pkl
+site/
+cikti/
