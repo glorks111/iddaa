@@ -184,3 +184,67 @@ def taban(db=None):
             t["skor"][f"{h}-{a}"] = float(((fh == h) & (fa == a)).mean())
     _TABAN = t
     return t
+
+
+# ---------------------------------------------------------------- oran kombinasyonları (eski "oran tablosu" yöntemi)
+# Bu maçın oranlarından biri, ikisi ya da üçü AYNI olan geçmiş maçlar ve sonuçları. Oranlar kâr payı ayıklanmış
+# olasılık olarak karşılaştırılır (büroların kâr payı farklı; "1.85" bir büroda başka, Nesine'de başka anlama gelir).
+KOMB_DEGISKEN = {"1": "p1", "X": "p0", "2": "p2", "Ü": "pu"}
+KOMBINASYONLAR = [("1",), ("X",), ("2",), ("Ü",), ("1", "X"), ("1", "Ü"), ("X", "Ü"), ("2", "Ü"), ("1", "X", "Ü")]
+KOMB_TOL = 0.006      # her oran için ± olasılık (≈ oran 1.80'de ±0.02, 3.20'de ±0.07)
+KOMB_MIN_N = 60
+
+
+def _komb_sonuc(idx, db):
+    fh, fa, hh, ha = db["fh"][idx], db["fa"][idx], db["hh"][idx], db["ha"][idx]
+    n = len(idx)
+    T = fh + fa
+    iyv = (hh >= 0) & (ha >= 0)
+    r = lambda a, b: np.where(a > b, "1", np.where(a == b, "X", "2"))  # noqa: E731
+    ms, iy = r(fh, fa), r(hh, ha)
+    ni = max(int(iyv.sum()), 1)
+    s = {"MS 1": (ms == "1").mean(), "MS X": (ms == "X").mean(), "MS 2": (ms == "2").mean(),
+         "1.5 Üst": (T > 1.5).mean(), "2.5 Üst": (T > 2.5).mean(), "3.5 Üst": (T > 3.5).mean(),
+         "KG Var": ((fh > 0) & (fa > 0)).mean(),
+         "İY 1": ((iy == "1") & iyv).sum() / ni, "İY X": ((iy == "X") & iyv).sum() / ni, "İY 2": ((iy == "2") & iyv).sum() / ni,
+         "İY 0.5 Üst": (((hh + ha) > 0) & iyv).sum() / ni}
+    for a in "1X2":
+        for b in "1X2":
+            s[f"İY/MS {a}/{b}"] = ((iy == a) & (ms == b) & iyv).sum() / ni
+    s = {k: round(float(v), 4) for k, v in s.items()}
+    sk = {}
+    for h, a in zip(fh.tolist(), fa.tolist()):
+        k = f"{h}-{a}"
+        sk[k] = sk.get(k, 0) + 1
+    skor = [{"skor": k, "p": round(v / n, 4)} for k, v in sorted(sk.items(), key=lambda x: -x[1])[:4]]
+    return s, skor
+
+
+def kombinasyonlar(p1, p0, p2, pu, pu_gercek=True, db=None):
+    """[{anahtar, degisken, tol, n, sonuc{...}, skor[...], ornek[...]}]: her kombinasyonda aynı oranlı geçmiş maçlar."""
+    db = db or yukle()
+    if db is None:
+        return None
+    deger = {"1": p1, "X": p0, "2": p2, "Ü": pu}
+    out = []
+    for komb in KOMBINASYONLAR:
+        if "Ü" in komb and (pu is None or not pu_gercek):
+            continue
+        tol = KOMB_TOL
+        for _ in range(3):  # az maç varsa aralığı genişlet
+            m = np.ones(db["n"], dtype=bool)
+            for v in komb:
+                m &= np.abs(db[KOMB_DEGISKEN[v]] - deger[v]) <= tol
+            if "Ü" in komb:
+                m &= db["ou"] == 1  # yalnız gerçek Alt/Üst oranı olan maçlar
+            if m.sum() >= KOMB_MIN_N:
+                break
+            tol *= 1.6
+        idx = np.flatnonzero(m)
+        if len(idx) < 30:
+            continue
+        s, skor = _komb_sonuc(idx, db)
+        son = idx[np.argsort(-db["t"][idx])][:6]  # en yeni örnekler
+        out.append({"anahtar": "+".join(komb), "degisken": list(komb), "tol": round(tol, 4), "n": int(len(idx)),
+                    "sonuc": s, "skor": skor, "ornek": ornek_maclar(son, 6, db)})
+    return out

@@ -106,6 +106,12 @@ Geri test (2023 sonrası 4000 maç): uyumlu tahminler MS favoride %52.6, 2.5 A/�
 > tutarsız olduğu yer; kesin sonuç değildir.
 
 
+## Oran kombinasyonları
+`gecmis.kombinasyonlar` (analizde "🧮 Oran kombinasyonları"): maçın MS 1, MS X, MS 2 ve 2.5 Üst oranlarından biri,
+ikisi ya da üçü aynı (kâr payı ayıklanmış olasılık ±0.6 puan) olan eski maçların sonuçları: MS, İY, İY/MS, gol
+baremleri, KG, skor, örnek maçlar. Geri test (2023-07 sonrası 25 bin maç): kombinasyon piyasadan belirgin
+ayrıldığında (346 durum) sonuç piyasaya uydu; bu yüzden sapmalar fırsat olarak işaretlenmez.
+
 ## Şüphe radarı ve oran verisi
 `.github/workflows/dunya.yml` her 2 saatte `veri` dalını günceller (tek commit, 60 gün saklama):
 football-data.co.uk yaklaşan maç oranları (`fixtures.csv`, `new_league_fixtures.csv`), Nesine bülteni ve dünya

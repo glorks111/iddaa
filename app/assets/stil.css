@@ -320,3 +320,19 @@ details.detay[open] > summary::after { content:"－"; }
 .suphe-satir { background:var(--kart2); border-radius:10px; padding:8px 10px; margin-bottom:6px; border-left:3px solid var(--mor); }
 .suphe-satir div { display:flex; justify-content:space-between; gap:8px; } .suphe-satir em { font-style:normal; font-weight:800; color:var(--mor); }
 .suphe-satir span { display:block; font-size:12.5px; color:var(--soluk); margin-top:3px; }
+
+/* oran kombinasyonları */
+.komb-bas, .komb summary { display:flex; align-items:center; gap:6px; }
+.komb-bas { font-size:11px; color:var(--soluk); padding:0 10px 4px; }
+.komb-bas.bu { margin-top:6px; padding:7px 10px; border:1px dashed var(--cizgi); border-radius:10px; color:var(--yazi); font-size:12px; }
+.komb-bas span:first-child { flex:1; }
+.komb-say { display:grid; grid-template-columns:repeat(5, 30px); text-align:right; }
+.komb-say i { font-style:normal; }
+.komb-say i.en { color:var(--yesil); font-weight:800; }
+.komb { background:var(--kart2); border-radius:10px; margin-bottom:5px; }
+.komb summary { list-style:none; cursor:pointer; padding:8px 10px; font-size:13px; flex-wrap:wrap; }
+.komb summary::-webkit-details-marker { display:none; }
+.komb-ad { flex:1 1 100%; } .komb-ad b { color:var(--soluk); font-weight:600; }
+.komb summary small { flex:1; color:var(--soluk); font-size:11px; }
+.komb-ic { padding:0 10px 10px; font-size:12px; color:var(--soluk); line-height:1.6; }
+.komb-ic b { color:var(--yazi); }

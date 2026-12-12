@@ -151,6 +151,14 @@ def ozet_verisi(a):
         if g:
             _gecmis_bagla(sonuc, g, S, bul, d)
 
+    # ---------------------------------------------- oran kombinasyonları (aynı oranlı eski maçlar)
+    try:
+        k = _kombinasyon(bul, pg)
+        if k:
+            sonuc["kombinasyon"] = k
+    except Exception:  # noqa: BLE001
+        pass
+
     # ---------------------------------------------- takım formu / puan durumu (ikinci görüş)
     if a.get("takim"):
         try:
@@ -616,3 +624,40 @@ def _fark(sonuc, bul, p_ms, p_kg, p_iyms, p_skor, g):
                     and not (x["tur"] != "Skor" and uyumlu(x) and x["tur"] in ("Maç sonucu", "Karşılıklı gol"))],
                    key=lambda x: x["kat"] * (1 / x["taban"]) ** 0.25)
     return {"artik": sec(artik, 5), "eksik": sec(eksik, 3, 1)}
+
+
+def _kombinasyon(bul, pg):
+    """Nesine'nin 1-X-2 ve 2.5 Alt/Üst oranlarından biri/ikisi/üçü aynı olan geçmiş maçların sonuçları.
+    beklenen: bu maçın kendi oranlarının (model) verdiği ihtimal; sapma bununla karşılaştırılır."""
+    o = [bul(1, k) for k in ("1", "0", "2")]
+    if not all(o):
+        return None
+    t = sum(1 / x.oran for x in o)
+    p1, p0, p2 = (1 / x.oran / t for x in o)
+    u, al = bul(101, "2.5 Üst", 2.5), bul(101, "2.5 Alt", 2.5)
+    pu = (1 / u.oran) / (1 / u.oran + 1 / al.oran) if (u and al) else None
+    liste = G.kombinasyonlar(p1, p0, p2, pu, pu_gercek=pu is not None)
+    if not liste:
+        return None
+    oran = {"1": o[0].oran, "X": o[1].oran, "2": o[2].oran, "Ü": u.oran if u else None}
+    bek = {"MS 1": p1, "MS X": p0, "MS 2": p2}
+    if pg is not None:
+        H, A, T = GOL.H, GOL.A, GOL.T
+        bek.update({"1.5 Üst": float(pg[T > 1.5].sum()), "2.5 Üst": pu if pu is not None else float(pg[T > 2.5].sum()),
+                    "3.5 Üst": float(pg[T > 3.5].sum()), "KG Var": float(pg[(H > 0) & (A > 0)].sum())})
+    # Not: kombinasyon sonucunun piyasadan sapması "fırsat" olarak işaretlenmez. Geri test (2023-07 sonrası
+    # 25 bin maç, kombinasyonlar yalnız öncesinden): 1-X-2 + 2.5 aynı olan geçmiş maçlar piyasadan belirgin
+    # saptığında (≥6 puan, z≥2.5; 346 durum) gerçekleşen piyasaya uydu: "yüksek" denenlerde kombinasyon %47,
+    # piyasa %34, gerçek %35; "düşük" denenlerde kombinasyon %23, piyasa %36, gerçek %41.
+    for k in liste:
+        k["oranlar"] = {v: oran[v] for v in k["degisken"]}
+    # bütün kombinasyonlarda tutarlı yüksek çıkan sonuçlar (en düşük değer >= %60)
+    adlar = liste[0]["sonuc"].keys()
+    tutarli = []
+    for ad in adlar:
+        d = [k["sonuc"][ad] for k in liste]
+        if min(d) >= 0.6:
+            tutarli.append({"ad": ad, "en_az": round(min(d), 4), "en_cok": round(max(d), 4)})
+    return {"liste": liste, "beklenen": {k: round(v, 4) for k, v in bek.items()},
+            "test": {"n": 25000, "uyari": 346, "yuksek": [47, 34, 35], "dusuk": [23, 36, 41]},
+            "tutarli": sorted(tutarli, key=lambda x: -x["en_az"]), "toplam": int(G.yukle()["n"])}

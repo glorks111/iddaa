@@ -833,6 +833,7 @@ function ozetHtml(r) {
   h.push(anomaliBolum(an));
   if (o.takim) h.push(takimBolum(o.takim));
   if (o.gecmis) h.push(gecmisBolum(o));
+  if (o.kombinasyon) h.push(kombinasyonBolum(o.kombinasyon));
   return h.join("");
 }
 
@@ -955,6 +956,37 @@ function gecmisBolum(o) {
     <div class="ornekler">${g.ornek.map((x) => `<div><span class="soluk">${esc(x.tarih.slice(3))} · ${esc(x.lig)}</span><span>${esc(x.ev)} - ${esc(x.dep)}</span><b>${esc(x.skor)}</b><small>İY ${esc(x.iy)}</small></div>`).join("")}</div>
   </div>`);
   return h.join("");
+}
+
+// eski "oran tablosu" yöntemi: bu maçın oranlarından biri/ikisi/üçü aynı olan geçmiş maçların sonuçları
+function kombinasyonBolum(k) {
+  const AD = { "1": "MS 1", X: "MS X", "2": "MS 2", "Ü": "2.5 Üst" };
+  const sut = ["MS 1", "MS X", "MS 2", "2.5 Üst", "KG Var"];
+  const kisa = { "MS 1": "1", "MS X": "X", "MS 2": "2", "2.5 Üst": "2.5Ü", "KG Var": "KG" };
+  const hucre = (v, en) => `<i class="${v === en ? "en" : ""}">${Math.round(v * 100)}</i>`;
+  const satir = (x) => {
+    const en = Math.max(x.sonuc["MS 1"], x.sonuc["MS X"], x.sonuc["MS 2"]);
+    const iyms = Object.keys(x.sonuc).filter((q) => q.startsWith("İY/MS")).sort((a, b) => x.sonuc[b] - x.sonuc[a]).slice(0, 3);
+    return `<details class="komb"><summary><span class="komb-ad">${x.degisken.map((v) => `<b>${AD[v]}</b> ${oran(x.oranlar[v])}`).join(" + ")}</span><small>${x.n.toLocaleString("tr")} maç</small>
+      <span class="komb-say">${sut.map((q) => hucre(x.sonuc[q], ["MS 1", "MS X", "MS 2"].includes(q) ? en : -1)).join("")}</span></summary>
+      <div class="komb-ic">
+        <div>İY: 1 %${Math.round(x.sonuc["İY 1"] * 100)} · X %${Math.round(x.sonuc["İY X"] * 100)} · 2 %${Math.round(x.sonuc["İY 2"] * 100)} · İY 0.5 Üst %${Math.round(x.sonuc["İY 0.5 Üst"] * 100)}</div>
+        <div>İY/MS: ${iyms.map((q) => `<b>${esc(q.slice(6))}</b> %${Math.round(x.sonuc[q] * 100)}`).join(" · ")}</div>
+        <div>Gol: 1.5 Üst %${Math.round(x.sonuc["1.5 Üst"] * 100)} · 3.5 Üst %${Math.round(x.sonuc["3.5 Üst"] * 100)} · Skor: ${x.skor.map((y) => `<b>${esc(y.skor)}</b> %${Math.round(y.p * 100)}`).join(" · ")}</div>
+        <div class="ornekler">${x.ornek.map((y) => `<div><span class="soluk">${esc(y.tarih.slice(3))} · ${esc(y.lig)}</span><span>${esc(y.ev)} - ${esc(y.dep)}</span><b>${esc(y.skor)}</b><small>İY ${esc(y.iy)}</small></div>`).join("")}</div>
+      </div></details>`;
+  };
+  const b = k.beklenen || {};
+  const t = k.test;
+  return `<div class="bolum-bas">🧮 Oran kombinasyonları</div>
+  <div class="tahmin"><div class="ek" style="margin-top:0">Bu maçın oranlarından <b>biri, ikisi ya da üçü aynı</b> olan eski maçlar (${(k.toplam || 0).toLocaleString("tr")} maç içinden) ve sonuçları, yüzde olarak. Satıra dokun: İY, İY/MS, skor ve örnek maçlar.</div>
+    <div class="komb-bas"><span>Kombinasyon</span><span class="komb-say">${sut.map((q) => `<i>${kisa[q]}</i>`).join("")}</span></div>
+    ${k.liste.map(satir).join("")}
+    ${b["MS 1"] != null ? `<div class="komb-bas bu"><span>Bu maçın kendi oranı</span><span class="komb-say">${sut.map((q) => `<i>${b[q] != null ? Math.round(b[q] * 100) : "–"}</i>`).join("")}</span></div>` : ""}
+    ${k.tutarli && k.tutarli.length ? `<div class="ipucu">Bütün kombinasyonlarda %60+ gelen: ${k.tutarli.slice(0, 4).map((x) => `<b>${esc(x.ad)}</b> %${Math.round(x.en_az * 100)}–${Math.round(x.en_cok * 100)}`).join(" · ")}</div>` : ""}
+    <div class="ek">Tek oranlı satırlar (ör. yalnız MS 1 aynı) diğer oranları karıştırır; en anlamlısı en alttaki üçlü (1 + X + 2.5 aynı). KG oranı eski veride yok.</div>
+    ${t ? `<div class="ek soluk">Test: ${t.n.toLocaleString("tr")} eski maçta kombinasyon piyasadan belirgin ayrıldığında (${t.uyari} kez) sonuç piyasaya uydu. "Daha çok gelir" dediğinde kombinasyon %${t.yuksek[0]}, piyasa %${t.yuksek[1]}, gerçek <b>%${t.yuksek[2]}</b>; "daha az gelir" dediğinde kombinasyon %${t.dusuk[0]}, piyasa %${t.dusuk[1]}, gerçek <b>%${t.dusuk[2]}</b>. Tabloyu bilgi olarak oku, fırsat sinyali değil.</div>` : ""}
+  </div>`;
 }
 
 function mdHtml(md) {
