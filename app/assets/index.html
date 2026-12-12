@@ -33,6 +33,7 @@
   <div class="filtre">
     <div class="filtre-cipler">
       <button id="supheBtn" class="filtre-cip">🕵️ Şüpheli</button>
+      <button id="firsatBtn" class="filtre-cip">🎯 Fırsat</button>
       <button id="dusenBtn" class="filtre-cip">📉 Düşenler</button>
       <button id="degerBtn" class="filtre-cip">💎 Cömert</button>
     </div>
@@ -55,16 +56,6 @@
   <p id="gecmisBos" class="bilgi">Henüz analiz yok. Maçlar sekmesinden bir maça dokun.</p>
 </section>
 
-<!-- ================= ORAN ANALİZİ ================= -->
-<section id="ekranOran" class="ekran gizli">
-  <div class="oran-ust">
-    <div class="sayfa-baslik">Oran analizi</div>
-    <button id="oranYenile" class="yuvarlak" aria-label="Yenile">↻</button>
-  </div>
-  <div id="oranDurum" class="bilgi">Geçmiş maç oran eşleştirmesi (günde 3 kez güncellenir).</div>
-  <iframe id="oranCerceve" class="oran-cerceve gizli" title="Oran analizi"></iframe>
-</section>
-
 <!-- ================= RAPOR ================= -->
 <section id="ekranRapor" class="ekran gizli">
   <div class="ust-cubuk">
@@ -78,7 +69,6 @@
 <!-- ================= ALT MENÜ ================= -->
 <nav id="altMenu" class="alt-menu">
   <button data-ekran="ekranMaclar" class="secili"><span>⚽</span>Maçlar</button>
-  <button data-ekran="ekranOran"><span>📊</span>Oran analizi</button>
   <button data-ekran="ekranGecmis"><span>🕘</span>Geçmiş</button>
 </nav>
 

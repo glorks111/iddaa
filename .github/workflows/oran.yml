@@ -1,9 +1,9 @@
 name: Oran analizi
 
-# Eski "Oran analizi" uygulaması (oran/ paketi) artık iddaa uygulamasının içinde bir sekme.
+# Eski "Oran analizi" uygulamasının motoru (oran/ paketi) artık iddaa analizinin bir parçası.
 # Nesine bülteni + Avrupa oranları -> geçmiş maçlarla oran kombinasyonu eşleştirmesi.
-# Çıktı veri dalında oran/ klasörüne yazılır (index.html + günün Excel'i + Nesine günlük arşivi);
-# uygulama raw.githubusercontent.com/glorks111/iddaa/veri/oran/index.html adresinden okur.
+# Çıktı veri dalında oran/ klasörüne yazılır (ozet.json + günün Excel'i + Nesine günlük arşivi);
+# uygulama her maçın raporunda ozet.json'u iddaa analiziyle birleştirir (5. kaynak + fırsatlar).
 # dunya.yml ile aynı eşzamanlılık grubu: veri dalını ikisi aynı anda yeniden yazmasın.
 on:
   schedule:
@@ -53,8 +53,8 @@ jobs:
         working-directory: kod
         run: python -m oran tahmin --guncelle --geritest 1500 --cikti site
 
-      - name: Sayfa kontrolü (JavaScript sözdizimi)
-        run: python kod/araclar/sayfa_kontrol.py kod/site/index.html
+      - name: Çıktı kontrolü
+        run: python -c "import json,sys; d=json.load(open('kod/site/ozet.json')); print(len(d['maclar']), 'maç'); sys.exit(0 if d['maclar'] else 1)"
 
       - name: veri dalına yaz
         run: |
@@ -65,7 +65,8 @@ jobs:
           rm -rf veri/.git
           mkdir -p veri/oran/arsiv
           rm -f veri/oran/*.xlsx
-          cp kod/site/index.html kod/site/*.xlsx veri/oran/
+          rm -f veri/oran/index.html
+          cp kod/site/ozet.json kod/site/*.xlsx veri/oran/
           # Nesine günlük arşivi: son 60 gün
           cp kod/data/nesine/*.json.gz veri/oran/arsiv/ 2>/dev/null || true
           SINIR=$(date -u -d '60 days ago' +%Y%m%d)

@@ -261,6 +261,140 @@ function dunyaBolum(no) {
     <div class="ek soluk">Eşleşen maç: ${esc(e.d.ev)} - ${esc(e.d.dep)} (${esc(e.d.tarih)}). ${e.d.ms.kaynak === "Kambi" ? "Kaynak: Kambi oran servisi (Unibet vb.), sunucu 2 saatte bir alır." : "MS/2.5 kaynağı: football-data.co.uk ücretsiz dosyası (canlı değildir)." + (kambiVar ? " Diğer pazarlar: Kambi (Unibet), 2 saatte bir." : "")}</div></div>`;
 }
 
+// ================================================================ oran eşleştirme motoru (eski "Oran analizi")
+// Sunucu (.github/workflows/oran.yml) günde 3 kez bültendeki her maçı eşleştirme motoruyla analiz eder:
+// YZ (oranı en benzer 400 eski maçın ağırlıklı sonucu) + eski excel yöntemi (15 oran seçimi x 4 tolerans,
+// eşleşen maçlarda kaç kez geldi) + fırsat puanı. Sonuç veri/oran/ozet.json; rapor bu analizle birleştirilir.
+const ORAN_ANAHTAR = "oran_esle_v1";
+const OranE = { veri: null, hata: null, _idx: {} };
+
+async function oranEYukle(zorla) {
+  try {
+    const k = JSON.parse(localStorage.getItem(ORAN_ANAHTAR) || "null");
+    if (!zorla && k && Date.now() - k.alindi < 3 * 3600e3) { OranE.veri = k.veri; OranE._idx = {}; return; }
+  } catch (e) { /* yeniden indir */ }
+  const t = await indir(DUNYA_AYNA + "oran/ozet.json", false);
+  if (!t) { OranE.hata = "eşleştirme verisi alınamadı"; return; }
+  try { OranE.veri = JSON.parse(t); OranE._idx = {}; OranE.hata = null; } catch (e) { OranE.hata = "eşleştirme verisi bozuk"; return; }
+  try { localStorage.setItem(ORAN_ANAHTAR, JSON.stringify({ alindi: Date.now(), veri: OranE.veri })); } catch (e) { /* yer yoksa her açılışta indirir */ }
+}
+
+function oranMac(no) { return OranE.veri && OranE.veri.maclar ? OranE.veri.maclar[String(no)] || null : null; }
+
+// Eşleştirme motorunun sonuç adı -> iddaa analizinin adı ("MS|0", "AU|2.5 Üst", "IYMS|0/1", "SK|1-0" ...)
+function oranAnahtar(ad) {
+  const x = (v) => v.replace(/X/g, "0");
+  let m;
+  if ((m = ad.match(/^MS ([1X2])$/))) return "MS|" + x(m[1]);
+  if ((m = ad.match(/^İY\/MS ([1X2]\/[1X2])$/))) return "IYMS|" + x(m[1]);
+  if ((m = ad.match(/^İY ([1X2])$/))) return "IY|" + x(m[1]);
+  if ((m = ad.match(/^İY (\d\.5 (Alt|Üst))$/))) return "IYAU|" + m[1];
+  if ((m = ad.match(/^(\d\.5 (Alt|Üst))$/))) return "AU|" + m[1];
+  if ((m = ad.match(/^Skor (\d-\d|Diğer)$/))) return "SK|" + m[1];
+  if (/^KG (Var|Yok)$/.test(ad)) return "KG|" + ad;
+  return "DIGER|" + ad;
+}
+function oranIndeks(no) {
+  if (OranE._idx[no]) return OranE._idx[no];
+  const om = oranMac(no);
+  if (!om) return null;
+  const ix = {};
+  for (const [grup, liste] of Object.entries(om.g || {})) {
+    for (const [ad, yz, esl, tutan, n, nes] of liste) {
+      ix[oranAnahtar(ad)] = { grup, ad, p: yz != null ? yz / 100 : null, e: esl != null ? esl / 100 : null, t: tutan, n, oran: nes };
+    }
+  }
+  return (OranE._idx[no] = ix);
+}
+// iddaa'nın kaynak tablosundaki satır -> eşleştirme motorunun en olası sonucu (aynı ad biçiminde)
+const KAYNAK_ORAN = { "Maç sonucu": ["MS|", ""], "2.5 Alt/Üst": ["AU|2.5", "AU|"], "Karşılıklı gol": ["KG|", "KG|"], "İY / MS": ["IYMS|", "IYMS|"], "Skor": ["SK|", "SK|"] };
+function oranKaynak(no, pazar) {
+  const ix = oranIndeks(no), t = KAYNAK_ORAN[pazar];
+  if (!ix || !t) return null;
+  let en = null;
+  for (const [k, v] of Object.entries(ix)) {
+    if (!k.startsWith(t[0]) || v.p == null || k === "SK|Diğer") continue;
+    if (!en || v.p > en.v.p) en = { k, v };
+  }
+  if (!en) return null;
+  const kisa = en.k.slice(en.k.indexOf("|") + 1);
+  return { ad: kisa, p: en.v.p, e: en.v.e, t: en.v.t, n: en.v.n };
+}
+// Bir iddaa seçiminin eşleştirme motorundaki karşılığı (banko / beş tahmin için)
+function oranSecim(no, tur, ad) {
+  const ix = oranIndeks(no);
+  if (!ix || !ad) return null;
+  if (tur === "Çifte Şans") {
+    const [a, b] = ad.split("-");
+    const x = ix["MS|" + a], y = ix["MS|" + b];
+    return x && y && x.p != null && y.p != null ? { p: x.p + y.p } : null;
+  }
+  const k = tur === "MS" ? "MS|" + ad : tur === "KG" ? "KG|" + ad : tur === "Alt/Üst" ? "AU|" + ad : tur === "İY/MS" ? "IYMS|" + ad : null;
+  return k && ix[k] && ix[k].p != null ? ix[k] : null;
+}
+function oranSecimSatir(no, tur, ad) {
+  const x = oranSecim(no, tur, ad);
+  if (!x) return "";
+  const ayni = x.p >= 0.5;
+  return `<div class="gecmis-satir">🎯 Eşleştirme motoru: <b>${yuzde(x.p)}</b>${x.n ? ` · oranı eşleşen ${x.n} eski maçta ${x.t} kez (${yuzde(x.e)})` : ""}${ayni ? "" : " · <b style=\"color:#e8a33d\">bu seçimi desteklemiyor</b>"}</div>`;
+}
+// iddaa modelinin (ortak) bir sonuç için olasılığı: fırsat kartlarında iki motoru yan yana koymak için
+function iddaaP(o, ad) {
+  const k = oranAnahtar(ad), d = k.slice(k.indexOf("|") + 1);
+  if (k.startsWith("MS|") && o.ms) return o.ms.olasilik[d];
+  if (k.startsWith("KG|") && o.kg) return d === "KG Var" ? o.kg.p_var : 1 - o.kg.p_var;
+  if (k.startsWith("AU|") && o.au) {
+    const [c, yon] = d.split(" "), z = (o.au.cizgiler || []).find((x) => String(x.cizgi) === c);
+    return z ? (yon === "Üst" ? z.ust : 1 - z.ust) : null;
+  }
+  if (k.startsWith("IYMS|") && o.iyms && o.iyms.olasilik) return o.iyms.olasilik[d] != null ? o.iyms.olasilik[d] : o.iyms.olasilik[d.replace(/0/g, "X")];
+  return null;
+}
+function enFirsat(no) {
+  const om = oranMac(no);
+  return om && om.f && om.f.length ? om.f[0] : null;
+}
+
+function oranBolum(no, o) {
+  const om = oranMac(no), V = OranE.veri;
+  if (!om) {
+    return `<div class="tahmin oran-esle"><div class="tahmin-ust"><span class="tahmin-ad">🎯 Oran eşleştirme motoru</span></div>
+      <div class="ek" style="margin-top:0">${V ? "Bu maç sunucunun son eşleştirme taramasında yok (tarama günde 3 kez yapılır; maç bültene sonradan girmiş olabilir)." : OranE.hata ? "Eşleştirme verisi alınamadı." : "Eşleştirme verisi yükleniyor…"}</div></div>`;
+  }
+  const h = [];
+  h.push(`<div class="tahmin oran-esle"><div class="tahmin-ust"><span class="tahmin-ad">🎯 Oran eşleştirme motoru</span><span class="yuzde">${om.k} kombinasyon</span></div>
+    <div class="ek" style="margin-top:0">Eski excel yöntemi: bu maçın oranlarına (${esc(om.q === "Nesine" ? "Nesine" : "Avrupa ortalaması")}) eşit/çok yakın oranlı sonuçlanmış maçlarda ne geldi. YZ = oranı en benzer 400 eski maçın ağırlıklı sonucu. Yukarıdaki dört kaynak tablosunda 5. kaynak olarak oy verir.</div>`);
+  if (om.f && om.f.length) {
+    h.push(`<div class="fark-bas">💰 Fırsatlar (eşleşmede %80+ gelmiş, oran 1,50+)</div>`);
+    for (const f of om.f) {
+      const ip = iddaaP(o, f.sonuc);
+      const iki = ip != null ? (ip >= 0.5 ? `<span class="iyi">iddaa modeli de %${Math.round(ip * 100)}</span>` : `<b style="color:#e8a33d">iddaa modeli %${Math.round(ip * 100)} (desteklemiyor)</b>`) : "";
+      h.push(`<div class="anomali deger"><div class="a-ana">${esc(f.sonuc)} <span class="oran-rozet">${oran(f.oran)}</span> <span class="yuzde">birleşik %${f.ihtimal}</span></div>
+        <div class="a-alt">Eski maçlar ${f.tutan}/${f.n} (%${f.eslesme}) · YZ ${f.yz != null ? "%" + f.yz : "—"} · Avrupa ${f.avrupa_ihtimal != null ? "%" + f.avrupa_ihtimal : "yok"}${iki ? " · " + iki : ""}</div>
+        <div class="acikla">Kombinasyon: ${esc(f.kombinasyon)} · fırsat puanı ${f.puan}${f.supheli && f.supheli.length ? " · ⚠️ " + f.supheli.map(esc).join(", ") : ""}</div></div>`);
+    }
+  }
+  if (om.y && om.y.length) {
+    h.push(`<div class="fark-bas">📊 Eski maçlarda %80+ gelen sonuçlar</div>`);
+    h.push(om.y.map((y) => `<div class="fark-satir"><div><small>${esc(y.grup)} · ${esc(y.kombinasyon)} ±%${y.tolerans}</small><b>${esc(y.sonuc)}</b>${y.nesine_oran ? `<span class="oran-rozet">${oran(y.nesine_oran)}</span>` : ""}</div>
+      <div class="fark-sag"><b class="p-yuksek">%${y.yuzde}</b><span>${y.tutan}/${y.n} maç · Nesine ${y.ima != null ? "%" + y.ima : "—"} veriyor</span></div></div>`).join(""));
+  } else if (!(om.f && om.f.length)) {
+    h.push(`<div class="ek">Bu maçta eski maçlarda %80+ gelen sonuç ya da fırsat yok.</div>`);
+  }
+  const gt = V && V.geritest;
+  if (gt && gt.dilim) {
+    h.push(`<div class="ek soluk">Geri test (${gt.test_mac} maç, ${esc(gt.baslangic || "")} sonrası, motor sadece öncesini görerek): ${gt.dilim.map((d) => `${esc(d.d)} denilenler gerçekte <b>%${Math.round(d.g * 100)}</b> tuttu (${d.n})`).join(" · ")}. Yani eşleşme yüzdesi gerçek ihtimalden yüksek çıkıyor; birleşik ihtimal bunu düzeltir.</div>`);
+  }
+  if (om.e && om.e.length) {
+    h.push(`<details class="dunya-tum"><summary>Oranı en çok benzeyen ${om.e.length} eski maç</summary>
+      <table class="oran-esl"><tr><th>Tarih</th><th>Maç</th><th>1 / X / 2</th><th>İY</th><th>MS</th></tr>
+      ${om.e.map((x) => `<tr><td>${esc(x[0])}</td><td>${esc(x[1])}</td><td>${esc(x[2])}</td><td>${esc(x[4])}</td><td><b>${esc(x[5])}</b></td></tr>`).join("")}</table></details>`);
+  }
+  if (V && V.excel) h.push(`<div class="ek soluk">Tüm maçlar tek tabloda: <a href="${DUNYA_AYNA}oran/${encodeURIComponent(V.excel)}">Excel indir</a> · tarama ${zamanYazi(Date.parse(V.zaman))}</div>`);
+  h.push("</div>");
+  return h.join("");
+}
+
 // ================================================================ şüphe radarı
 const RADAR_ANAHTAR = "radar_v1";
 const Radar = { veri: null, zaman: 0 };
@@ -487,12 +621,24 @@ function listeCiz() {
   const dugme = (id, mod, yazi) => { $(id).textContent = Liste.mod === mod ? "✕ Tümü" : yazi; $(id).classList.toggle("acik", Liste.mod === mod); };
   dugme("supheBtn", "suphe", `🕵️ Şüpheli (${supheSayi})`);
   dugme("dusenBtn", "dusen", `📉 Düşenler (${dusenSayi})`);
+  const firsatSayi = OranE.veri ? maclar.filter((m) => enFirsat(m.no)).length : null;
+  dugme("firsatBtn", "firsat", `🎯 Fırsat (${firsatSayi != null ? firsatSayi : OranE.hata ? "!" : "…"})`);
   dugme("degerBtn", "deger", `💎 Cömert (${Dunya.maclar ? degerSayi : Dunya.hata ? "!" : "…"})`);
   if (Liste.mod === "suphe") {
     const liste = secili.map((m) => ({ m, a: supheAnaliz(m.no) })).filter((x) => x.a && x.a.puan >= SUPHE_ORTA).sort((x, y) => y.a.puan - x.a.puan);
     $("maclar").innerHTML = liste.length ? `<div class="lig"><div class="lig-baslik">🕵️ Şüpheli oran hareketi · puana göre</div>${liste.map((x) => macKart(x.m)).join("")}</div>`
       : `<p class="bilgi">Şu an şüphe puanı ${SUPHE_ORTA}+ olan maç yok. Radar Nesine'deki düşüşleri ve Avrupa ile ayrışmayı izler; sunucu her 2 saatte oranları kaydeder, gün içinde tekrar bak.</p>`;
     $("bultenDurum").textContent = `Şüphe radarı · ${Radar.veri ? "sunucu verisi " + zamanYazi(Radar.veri.olusturma * 1000) : "sunucu verisi yok, yalnız telefon kaydı"}`;
+    return;
+  }
+  if (Liste.mod === "firsat") {
+    const liste = secili.filter((m) => enFirsat(m.no)).sort((a, b) => enFirsat(b.no).puan - enFirsat(a.no).puan);
+    $("maclar").innerHTML = liste.length ? `<div class="lig"><div class="lig-baslik">🎯 Eşleştirme motorunun fırsatları · puana göre</div>${liste.map((m) => {
+      const f = enFirsat(m.no);
+      return macKart(m, `<div class="dusus-rozet">🎯 ${esc(f.sonuc)} @${oran(f.oran)} · eski maçlar ${f.tutan}/${f.n} · birleşik %${f.ihtimal}</div>`);
+    }).join("")}</div>`
+      : `<p class="bilgi">${OranE.veri ? "Şu an eski maçlarda %80+ gelmiş, 1,50+ oranlı sonuç yok." : (OranE.hata || "Eşleştirme verisi yükleniyor…")}</p>`;
+    $("bultenDurum").textContent = `Oran eşleştirme · ${OranE.veri ? "tarama " + zamanYazi(Date.parse(OranE.veri.zaman)) + " · " + Object.keys(OranE.veri.maclar).length + " maç" : "yükleniyor"}`;
     return;
   }
   if (Liste.mod === "deger") {
@@ -540,6 +686,7 @@ async function listeYukle(zorla) {
     await bultenAl(zorla ? 0 : 60);
     dunyaEsle();
     listeCiz();
+    if (!OranE.veri || zorla) oranEYukle(zorla).then(() => listeCiz()).catch((e) => console.log("oran: " + e.message));
     if (!Radar.veri || zorla) radarYukle(zorla).then(() => listeCiz()).catch((e) => console.log("radar: " + e.message));
     if (!Dunya.maclar || zorla) dunyaYukle(zorla).then(() => { dunyaEsle(); listeCiz(); })
       .catch((e) => { Dunya.hata = "Dünya oranları alınamadı: " + e.message; listeCiz(); });
@@ -788,14 +935,15 @@ function ozetHtml(r) {
     const x = o.banko;
     h.push(`<div class="banko"><div class="tahmin-ad">🛡️ En sağlam seçim</div>
       <div class="secim"><b>${esc(x.ad)}</b><span class="oran-rozet">${oran(x.oran)}</span></div>
-      <div class="ek">Model ${yuzde(x.p_ortak)} · geçmişte benzer ${gn} maçta ${yuzde(x.p_gecmis)}${x.p_form != null ? ` · form ${yuzde(x.p_form)}` : ""} · ${x.uyum_form ? "<b>üç kaynak aynı yönde</b>" : "ikisi aynı yönde"}</div></div>`);
+      <div class="ek">Model ${yuzde(x.p_ortak)} · geçmişte benzer ${gn} maçta ${yuzde(x.p_gecmis)}${x.p_form != null ? ` · form ${yuzde(x.p_form)}` : ""} · ${x.uyum_form ? "<b>üç kaynak aynı yönde</b>" : "ikisi aynı yönde"}</div>${oranSecimSatir(m.no, x.tur, x.ad)}</div>`);
   } else if (o.banko_dusen) {
     const x = o.banko_dusen;
     h.push(`<div class="banko yok"><div class="tahmin-ad">🛡️ En sağlam seçim</div><div class="ek"><b>${esc(x.ad)}</b> @${oran(x.oran)} aday olacaktı (model ve geçmiş aynı yönde) ama <b>takım formu çelişiyor</b> (form ${yuzde(x.p_form || 0)}). Bu maçı kupona koymamak daha doğru.</div></div>`);
   } else if (o.gecmis) {
     h.push(`<div class="banko yok"><div class="tahmin-ad">🛡️ En sağlam seçim</div><div class="ek">Bu maçta model ve geçmişin birlikte %60'ın üstünde verdiği 1.20+ oranlı seçim yok: sıkı maç, kupona koymadan önce iki kez düşün.</div></div>`);
   }
-  if (o.kaynaklar && o.kaynaklar.length) h.push(kaynakBolum(o.kaynaklar));
+  if (o.kaynaklar && o.kaynaklar.length) h.push(kaynakBolum(o.kaynaklar, m.no));
+  h.push(oranBolum(m.no, o));
   h.push(supheBolum(m.no));
   h.push(dunyaBolum(m.no));
   h.push(hareketBolum(m.no));
@@ -804,7 +952,7 @@ function ozetHtml(r) {
     const p = o.ms.olasilik, sec = o.ms.secim.ad;
     const parca = (k, c) => `<div class="${c} ${k === sec ? "vurgu" : ""}" style="flex:${Math.max(p[k], 0.08)}">${k === "0" ? "X" : k} ${yuzde(p[k])}</div>`;
     h.push(`<div class="tahmin"><div class="tahmin-ust"><span class="tahmin-ad">Maç sonucu</span>${gucG(o.ms.secim)}</div>
-      ${secimSatir(o.ms.secim)}${gecmisSatir(o.ms.secim, gn)}${formSatir(o.ms.secim)}
+      ${secimSatir(o.ms.secim)}${gecmisSatir(o.ms.secim, gn)}${formSatir(o.ms.secim)}${oranSecimSatir(m.no, "MS", o.ms.secim.ad)}
       <div class="ms-cubuk">${parca("1", "c1")}${parca("0", "c0")}${parca("2", "c2")}</div>
       ${o.ms.guvenli ? `<div class="ek">Daha güvenli: <b>Çifte Şans ${esc(o.ms.guvenli.ad)}</b> @${oran(o.ms.guvenli.oran)} · ${yuzde(o.ms.guvenli.p)}</div>` : ""}</div>`);
   }
@@ -819,14 +967,14 @@ function ozetHtml(r) {
   if (o.au) {
     const sec = o.au.secim;
     h.push(`<div class="tahmin"><div class="tahmin-ust"><span class="tahmin-ad">Alt / Üst</span>${gucG(sec)}</div>
-      ${secimSatir(sec)}${gecmisSatir(sec, gn)}${formSatir(sec)}
+      ${secimSatir(sec)}${gecmisSatir(sec, gn)}${formSatir(sec)}${oranSecimSatir(m.no, "Alt/Üst", sec.ad)}
       <div class="cubuklar">${o.au.cizgiler.filter((c) => c.cizgi >= 1.5).map((c) => `<div class="cubuk-satir ${c.cizgi === 2.5 ? "secili" : ""}"><span>${c.cizgi} Üst</span><div class="cubuk"><div style="width:${Math.round(c.ust * 100)}%"></div>${c.gecmis != null ? `<i style="left:${Math.round(c.gecmis * 100)}%"></i>` : ""}</div><span>${yuzde(c.ust)}</span></div>`).join("")}</div>
       ${o.au.cizgiler[0].gecmis != null ? '<div class="ek">Çubuk = model · beyaz çizgi = geçmişte gerçekleşen</div>' : ""}
       ${o.au.deger ? `<div class="ipucu">💎 Fiyatı en iyi barem: <b>${esc(o.au.deger.ad)}</b> @${oran(o.au.deger.oran)} · ${yuzde(o.au.deger.p)}</div>` : ""}</div>`);
   }
   if (o.kg) {
     h.push(`<div class="tahmin"><div class="tahmin-ust"><span class="tahmin-ad">Karşılıklı gol</span>${gucG(o.kg.secim)}</div>
-      ${secimSatir(o.kg.secim)}${gecmisSatir(o.kg.secim, gn)}${formSatir(o.kg.secim)}
+      ${secimSatir(o.kg.secim)}${gecmisSatir(o.kg.secim, gn)}${formSatir(o.kg.secim)}${oranSecimSatir(m.no, "KG", o.kg.secim.ad)}
       <div class="cubuklar"><div class="cubuk-satir"><span>KG Var</span><div class="cubuk"><div style="width:${Math.round(o.kg.p_var * 100)}%"></div>${o.kg.p_gecmis != null ? `<i style="left:${Math.round(o.kg.p_gecmis * 100)}%"></i>` : ""}</div><span>${yuzde(o.kg.p_var)}</span></div></div>
       ${o.kg.secim.p_ortak != null ? `<div class="ek">Model + geçmiş ortak olasılık: <b>${yuzde(o.kg.secim.p_ortak)}</b></div>` : ""}</div>`);
   }
@@ -857,19 +1005,20 @@ function farkBolum(f) {
     ${f.eksik.length ? `<div class="fark-bas">⬇️ Bu maçta daha az olası</div>${f.eksik.map((x) => satir(x, "eksik")).join("")}` : ""}</div>`;
 }
 
-function kaynakBolum(rs) {
+function kaynakBolum(rs, no) {
   const ad = (x) => (x ? (x.ad === "0" ? "X" : x.ad.replace(/^0\//, "X/").replace(/\/0$/, "/X")) : "—");
   const hucre = (x, o, b) => `<div class="k-hucre ${x && o && x.ad === o.ad ? "ayni" : x ? "farkli" : ""}"><small>${b}</small><b>${esc(ad(x))}</b><span>${x ? yuzde(x.p) : "yetersiz"}</span></div>`;
   const satir = (r) => {
-    const o = r.ortak, tam = r.destek === r.kaynak;
+    const o = r.ortak, es = oranKaynak(no, r.pazar);
+    const destek = r.destek + (es && o && es.ad === o.ad ? 1 : 0), kaynak = r.kaynak + (es ? 1 : 0), tam = destek === kaynak;
     return `<div class="k-satir"><div class="k-bas"><span>${esc(r.pazar)}</span><b>${esc(ad(o))}</b><em>${o ? yuzde(o.p) : ""}</em>
-      <i class="${tam ? "tam" : r.destek * 2 > r.kaynak ? "yarim" : "zayif"}">${r.destek}/${r.kaynak} kaynak aynı</i></div>
-      <div class="k-izgara">${hucre(r.tek, o, "1 · Tek pazar")}${hucre(r.capraz, o, "2 · Çapraz tarama")}${hucre(r.gecmis, o, "3 · Eski maçlar")}${hucre(r.form, o, "4 · Takım formu")}</div></div>`;
+      <i class="${tam ? "tam" : destek * 2 > kaynak ? "yarim" : "zayif"}">${destek}/${kaynak} kaynak aynı</i></div>
+      <div class="k-izgara">${hucre(r.tek, o, "1 · Tek pazar")}${hucre(r.capraz, o, "2 · Çapraz tarama")}${hucre(r.gecmis, o, "3 · Eski maçlar")}${hucre(r.form, o, "4 · Takım formu")}${hucre(es, o, "5 · Oran eşleştirme")}</div></div>`;
   };
-  return `<div class="tahmin kaynak"><div class="tahmin-ust"><span class="tahmin-ad">🧮 Dört kaynak · ortak sonuç</span></div>
+  return `<div class="tahmin kaynak"><div class="tahmin-ust"><span class="tahmin-ad">🧮 Beş kaynak · ortak sonuç</span></div>
     <div class="ek" style="margin-top:0">Her kaynak <b>ayrı ayrı</b> değerlendirildi, büyük yazan <b>ortak sonuç</b>. Yeşil kutu ortak sonuçla aynı, kırmızı farklı diyor.</div>
     ${rs.map(satir).join("")}
-    <div class="ek soluk">1: sadece o pazarın kendi oranı · 2: tüm oranların ikili/üçlü/dörtlü çapraz karşılaştırması · 3: bu oranlarla oynanmış 500 eski maçın gerçek sonucu · 4: son maçlar + puan durumu. Ortak sonuçta ağırlıklar eski maçlarla yapılan testten: form olasılığa ek bilgi katmadığı için oy vermez, ters derse uyarır ve en sağlam seçimi düşürür.</div></div>`;
+    <div class="ek soluk">1: sadece o pazarın kendi oranı · 2: tüm oranların ikili/üçlü/dörtlü çapraz karşılaştırması · 3: bu oranlarla oynanmış 500 eski maçın gerçek sonucu · 4: son maçlar + puan durumu · 5: eşleştirme motoru (eski excel yöntemi + YZ, oranı eşleşen eski maçlar). Ortak sonuçta ağırlıklar eski maçlarla yapılan testten: form olasılığa ek bilgi katmadığı için oy vermez, ters derse uyarır ve en sağlam seçimi düşürür.</div></div>`;
 }
 
 function anomaliBolum(an) {
@@ -1140,55 +1289,7 @@ function ekranGoster(id) {
   $("altMenu").classList.toggle("gizli", id === "ekranRapor");
   document.querySelectorAll("#altMenu button").forEach((b) => b.classList.toggle("secili", b.dataset.ekran === id));
   if (id === "ekranGecmis") gecmisCiz();
-  if (id === "ekranOran") oranYukle(false);
 }
-
-// ================================================================ oran analizi (eski "Oran analizi" uygulaması)
-// Sayfa .github/workflows/oran.yml ile günde 3 kez veri/oran/index.html olarak yayınlanır (~5 MB);
-// Cache API'de saklanır, 3 saatten eskiyse yenilenir. Sayfadaki linkler (Excel) dış tarayıcıda açılır.
-const ORAN_KOK = "https://raw.githubusercontent.com/glorks111/iddaa/veri/oran/";
-const Oran = { yuklendi: false, calisiyor: false };
-async function oranYukle(zorla) {
-  if (Oran.calisiyor || (Oran.yuklendi && !zorla)) return;
-  Oran.calisiyor = true;
-  const durum = $("oranDurum");
-  const url = ORAN_KOK + "index.html";
-  let metin = null, alindi = 0;
-  try {
-    const c = window.caches ? await caches.open("oran-analizi") : null;
-    const eski = c ? await c.match(url) : null;
-    if (eski) { alindi = +(eski.headers.get("x-alindi") || 0); metin = await eski.text(); }
-    if (!metin || zorla || Date.now() - alindi > 3 * 3600e3) {
-      durum.textContent = "Oran analizi indiriliyor…";
-      try {
-        const r = await fetch(url + "?t=" + Math.floor(Date.now() / 600e3), { cache: "no-store" });
-        if (!r.ok) throw new Error("HTTP " + r.status);
-        metin = await r.text(); alindi = Date.now();
-        if (c) await c.put(url, new Response(metin, { headers: { "content-type": "text/html", "x-alindi": String(alindi) } }));
-      } catch (e) {
-        if (!metin) throw e;
-      }
-    }
-    const ek = `<base href="${ORAN_KOK}"><script>document.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href]");` +
-      `if(!a)return;var h=a.href;if(/^https?:/.test(h)&&h.indexOf("#")!==h.length-1&&!/^#/.test(a.getAttribute("href"))){e.preventDefault();parent.postMessage({oranLink:h},"*");}},true);<\/script>`;
-    metin = /<head[^>]*>/i.test(metin) ? metin.replace(/<head[^>]*>/i, (m) => m + ek) : ek + metin;
-    const f = $("oranCerceve");
-    f.srcdoc = metin;
-    f.classList.remove("gizli");
-    durum.textContent = `Güncelleme: ${zamanYazi(alindi)} · geçmiş maçlarla oran eşleştirmesi`;
-    Oran.yuklendi = true;
-  } catch (e) {
-    durum.textContent = "Oran analizi alınamadı (" + e.message + "). İnternet bağlantını kontrol edip ↻ ile tekrar dene.";
-  } finally {
-    Oran.calisiyor = false;
-  }
-}
-window.addEventListener("message", (e) => {
-  if (e.source === $("oranCerceve").contentWindow && e.data && typeof e.data.oranLink === "string") {
-    location.href = e.data.oranLink; // MainActivity dış adresi tarayıcıda açar
-  }
-});
-$("oranYenile").onclick = () => oranYukle(true);
 
 window.geri = function () {
   if (!$("analizPerde").classList.contains("gizli")) {
@@ -1224,7 +1325,7 @@ $("gunler").addEventListener("click", (e) => {
 });
 $("ara").addEventListener("input", () => { Liste.ara = $("ara").value.trim(); listeCiz(); });
 $("yenile").onclick = () => listeYukle(true);
-for (const [id, mod] of [["supheBtn", "suphe"], ["dusenBtn", "dusen"], ["degerBtn", "deger"]]) {
+for (const [id, mod] of [["supheBtn", "suphe"], ["firsatBtn", "firsat"], ["dusenBtn", "dusen"], ["degerBtn", "deger"]]) {
   $(id).onclick = () => { Liste.mod = Liste.mod === mod ? null : mod; listeCiz(); window.scrollTo({ top: 0 }); };
 }
 document.querySelectorAll("#altMenu button").forEach((b) => (b.onclick = () => ekranGoster(b.dataset.ekran)));

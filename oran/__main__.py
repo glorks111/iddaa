@@ -60,6 +60,7 @@ def komut_tahmin(a):
     xl = f"tahminler-{datetime.now():%Y%m%d}.xlsx"
     rapor.excel(sonuc, gt, os.path.join(a.cikti, xl))
     rapor.html_rapor(sonuc, gt, os.path.join(a.cikti, "index.html"), xl)
+    rapor.iddaa_json(sonuc, gt, os.path.join(a.cikti, "ozet.json"), xl)
     sinyalli = sum(1 for s in sonuc if any(x["yuzde"] >= a.esik * 100 for x in s["yuzde90"]))
     log(f"Bitti: {len(sonuc)} maç analiz edildi, {sinyalli} maçta %{a.esik * 100:.0f}+ sinyal var.")
     log(f"  {os.path.join(a.cikti, 'index.html')}\n  {os.path.join(a.cikti, xl)}")

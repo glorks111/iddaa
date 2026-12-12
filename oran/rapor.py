@@ -234,3 +234,56 @@ let zam;$('ara').addEventListener('input',()=>{clearTimeout(zam);zam=setTimeout(
 ['gun','sira','sadece','esik','minoran'].forEach(i=>$(i).addEventListener('change',ciz));
 ayarYukle();ciz();
 </script></body></html>"""
+
+
+# ---------------------------------------------------------------- iddaa uygulaması için birleşik çıktı
+# Uygulama her maçın raporunda bu dosyayı kullanır: eşleştirme motorunun (YZ + eski maç eşleşmesi)
+# sonuçları iddaa analiziyle aynı tabloya girer. Maç anahtarı Nesine maç kodu (bültendeki C).
+OZET_GRUP = {"MS": 3, "2,5 A/Ü": 2, "KG": 2, "İY/MS": 9, "Skor": 6, "İY": 3, "3,5 A/Ü": 2, "İY 1,5 A/Ü": 2,
+             "Toplam Gol": 4}
+
+
+def _gt_ozet(geritest):
+    if not geritest:
+        return None
+    o = {"test_mac": geritest["ozet"].get("test_mac"), "baslangic": geritest["ozet"].get("test_baslangic")}
+    ex = geritest.get("excel")
+    if ex is not None and len(ex):
+        o["dilim"] = [{"d": str(r["dilim"]), "n": int(r["sinyal"]), "s": round(float(r["soylenen"]), 3),
+                       "g": round(float(r["gercek"]), 3)} for _, r in ex.iterrows()]
+    pz = geritest.get("pazar")
+    if pz is not None and len(pz):
+        o["pazar"] = [{"g": r["grup"], "n": int(r["mac"]), "i": round(float(r["isabet"]), 3),
+                       "k": None if r["kar_zarar"] != r["kar_zarar"] else round(float(r["kar_zarar"]), 3)}
+                      for _, r in pz.iterrows()]
+    fr = geritest.get("firsat")
+    if fr is not None and len(fr):
+        o["firsat"] = [{"e": float(r["deger_esigi"]), "n": int(r["sinyal"]), "g": round(float(r["gercek"]), 3),
+                        "o": round(float(r["ort_oran"]), 2), "k": round(float(r["kar"]), 3)} for _, r in fr.iterrows()]
+    return o
+
+
+def iddaa_json(sonuclar: list[dict], geritest: dict | None, dosya: str, excel_adi: str | None) -> str:
+    maclar = {}
+    for m in sonuclar:
+        gr = {}
+        for g in m["gruplar"]:
+            if g["grup"] not in OZET_GRUP:
+                continue
+            gr[g["grup"]] = [[s["sonuc"], s["yz"], (s["en_yuksek"] or {}).get("yuzde"), (s["en_yuksek"] or {}).get("tutan"),
+                              (s["en_yuksek"] or {}).get("n"), s["nesine_oran"]] for s in g["secenekler"][:OZET_GRUP[g["grup"]]]]
+        maclar[str(m["kod"])] = {
+            "g": gr,
+            "f": [{k: f[k] for k in ("grup", "sonuc", "oran", "eslesme", "tutan", "n", "kombinasyon", "yz",
+                                       "avrupa_ihtimal", "ihtimal", "puan", "supheli")} for f in m["firsat"][:4]],
+            "y": [{k: s[k] for k in ("grup", "sonuc", "yuzde", "tutan", "n", "kombinasyon", "tolerans", "nesine_oran",
+                                       "ima", "fark", "uzlasi")} for s in m["yuzde90"][:6]],
+            "e": [[x["tarih"], x["mac"], x["oran"], x["au"], x["iy"], x["ms"]] for x in m["eslesen"][:10]],
+            "k": m["kombinasyon_sayisi"], "q": m["kaynak"],
+        }
+    cikti = {"zaman": datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), "excel": excel_adi, "geritest": _gt_ozet(geritest),
+             "maclar": maclar}
+    os.makedirs(os.path.dirname(dosya) or ".", exist_ok=True)
+    with open(dosya, "w", encoding="utf-8") as f:
+        json.dump(cikti, f, ensure_ascii=False, separators=(",", ":"), default=str)
+    return dosya

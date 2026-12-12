@@ -268,10 +268,10 @@ details.detay[open] > summary::after { content:"－"; }
 .k-bas i.tam { background:rgba(34,197,94,.18); color:var(--yesil); }
 .k-bas i.yarim { background:rgba(251,191,36,.16); color:var(--sari); }
 .k-bas i.zayif { background:rgba(244,63,94,.16); color:var(--kirmizi); }
-.k-izgara { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+.k-izgara { display:grid; grid-template-columns:repeat(5,1fr); gap:4px; }
 .k-hucre { background:var(--kart2); border-radius:10px; padding:6px 4px; text-align:center; border:1px solid transparent; }
-.k-hucre small { display:block; font-size:10px; color:var(--soluk); line-height:1.2; min-height:24px; }
-.k-hucre b { display:block; font-size:15px; }
+.k-hucre small { display:block; font-size:9.5px; color:var(--soluk); line-height:1.2; min-height:24px; }
+.k-hucre b { display:block; font-size:14px; }
 .k-hucre span { font-size:11.5px; color:var(--soluk); }
 .k-hucre.ayni { border-color:rgba(34,197,94,.5); }
 .k-hucre.farkli { border-color:rgba(244,63,94,.55); }
@@ -345,7 +345,8 @@ details.detay[open] > summary::after { content:"－"; }
 .komb-sec { margin:10px 0 6px; font-size:13px; line-height:1.5; }
 .komb-sec select { display:block; width:100%; margin-top:6px; padding:9px 10px; border-radius:10px; background:var(--kart2); color:var(--yazi); border:1px solid var(--cizgi); font-size:14px; }
 
-/* Oran analizi sekmesi (veri dalındaki oran/index.html çerçevede) */
-#ekranOran { padding-bottom:0; }
-.oran-ust { display:flex; align-items:center; justify-content:space-between; padding-right:12px; }
-.oran-cerceve { display:block; width:100%; height:calc(100vh - 150px - env(safe-area-inset-bottom)); border:0; background:#fff; }
+/* Oran eşleştirme motoru bölümü */
+.oran-esl { width:100%; border-collapse:collapse; font-size:12px; margin-top:6px; }
+.oran-esl th, .oran-esl td { text-align:left; padding:4px 3px; border-bottom:1px solid var(--cizgi); }
+.oran-esl th { color:var(--soluk); font-weight:600; }
+.oran-esle a { color:var(--mavi); }
