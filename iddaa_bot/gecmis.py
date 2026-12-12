@@ -35,8 +35,9 @@ def yukle(yol=None):
         ham = json.load(f)
     s = ham["sutun"]
     db = {k: np.array(v) for k, v in s.items()}
-    for k in ("p1", "p0", "p2", "pu"):
-        db[k] = db[k] / 10000.0
+    for k in ("p1", "p0", "p2", "pu", "a1", "a0", "a2", "au_a", "ahp"):
+        if k in db:
+            db[k] = np.where(db[k] >= 0, db[k] / 10000.0, -9.0)  # -9: yok (hiçbir aralığa düşmez)
     if "ou" not in db:  # eski dosya: hepsinde gerçek Alt/Üst oranı var
         db["ou"] = np.ones(len(db["t"]), dtype=np.int64)
     db["X"] = np.stack([db["p1"], db["p2"], db["pu"]], 1) / OLCEK
@@ -189,10 +190,14 @@ def taban(db=None):
 # ---------------------------------------------------------------- oran kombinasyonları (eski "oran tablosu" yöntemi)
 # Bu maçın oranlarından biri, ikisi ya da üçü AYNI olan geçmiş maçlar ve sonuçları. Oranlar kâr payı ayıklanmış
 # olasılık olarak karşılaştırılır (büroların kâr payı farklı; "1.85" bir büroda başka, Nesine'de başka anlama gelir).
-KOMB_DEGISKEN = {"1": "p1", "X": "p0", "2": "p2", "Ü": "pu"}
-KOMBINASYONLAR = [("1",), ("X",), ("2",), ("Ü",), ("1", "X"), ("1", "Ü"), ("X", "Ü"), ("2", "Ü"), ("1", "X", "Ü")]
 KOMB_TOL = 0.006      # her oran için ± olasılık (≈ oran 1.80'de ±0.02, 3.20'de ±0.07)
-KOMB_MIN_N = 60
+KOMB_AH_TOL = 0.02    # Asya handikap: aynı çizgi + ev olasılığı ±2 puan
+KOMB_MIN_N = 30
+KOMB_EN_COK = 4       # bir kombinasyonda en fazla kaç oran
+# değişken -> (veritabanı sütunu, ekrandaki ad)
+KOMB_AD = {"1": "MS 1", "X": "MS X", "2": "MS 2", "Ü": "2.5 Üst", "AH": "Asya handikap",
+           "1a": "MS 1 açılış", "Xa": "MS X açılış", "2a": "MS 2 açılış", "Üa": "2.5 Üst açılış"}
+_KOMB_SUTUN = {"1": "p1", "X": "p0", "2": "p2", "Ü": "pu", "1a": "a1", "Xa": "a0", "2a": "a2", "Üa": "au_a"}
 
 
 def _komb_sonuc(idx, db):
@@ -220,31 +225,39 @@ def _komb_sonuc(idx, db):
     return s, skor
 
 
-def kombinasyonlar(p1, p0, p2, pu, pu_gercek=True, db=None):
-    """[{anahtar, degisken, tol, n, sonuc{...}, skor[...], ornek[...]}]: her kombinasyonda aynı oranlı geçmiş maçlar."""
+def kombinasyonlar(deger, db=None, ornek=2):
+    """deger: {"1": p, "X": p, "2": p, "Ü": p|None, "AH": (çizgi, ev olasılığı)|None, "1a"…"Üa": açılış p|None}.
+    Verilen oranların 1'li … KOMB_EN_COK'lu bütün kombinasyonları (1-X-2'nin üçü birden gereksiz: ikisi üçüncüyü
+    belirler). Her kombinasyonda o oranları AYNI olan geçmiş maçların sonuçları."""
+    from itertools import combinations
     db = db or yukle()
     if db is None:
         return None
-    deger = {"1": p1, "X": p0, "2": p2, "Ü": pu}
+    var = [k for k in KOMB_AD if deger.get(k) is not None and (k == "AH" or k in _KOMB_SUTUN and _KOMB_SUTUN[k] in db)]
+    if "AH" in var and "ahc" not in db:
+        var.remove("AH")
+    # oran sayısı arttıkça aralık genişler (1'li ±0.6 puan … 4'lü ±1.8 puan): dar aralıkta 3'lü/4'lü eşleşme kalmaz
+    def _maske(k, kat):
+        if k == "AH":
+            cizgi, p = deger["AH"]
+            return (db["ahc"] == int(round(cizgi * 4))) & (np.abs(db["ahp"] - p) <= KOMB_AH_TOL * kat)
+        m = np.abs(db[_KOMB_SUTUN[k]] - deger[k]) <= KOMB_TOL * kat
+        return m & (db["ou"] == 1) if k == "Ü" else m
+    KAT = {1: 1.0, 2: 1.5, 3: 2.2, 4: 3.0}
+    maske = {r: {k: _maske(k, KAT[r]) for k in var} for r in KAT}
     out = []
-    for komb in KOMBINASYONLAR:
-        if "Ü" in komb and (pu is None or not pu_gercek):
-            continue
-        tol = KOMB_TOL
-        for _ in range(3):  # az maç varsa aralığı genişlet
-            m = np.ones(db["n"], dtype=bool)
-            for v in komb:
-                m &= np.abs(db[KOMB_DEGISKEN[v]] - deger[v]) <= tol
-            if "Ü" in komb:
-                m &= db["ou"] == 1  # yalnız gerçek Alt/Üst oranı olan maçlar
-            if m.sum() >= KOMB_MIN_N:
-                break
-            tol *= 1.6
-        idx = np.flatnonzero(m)
-        if len(idx) < 30:
-            continue
-        s, skor = _komb_sonuc(idx, db)
-        son = idx[np.argsort(-db["t"][idx])][:6]  # en yeni örnekler
-        out.append({"anahtar": "+".join(komb), "degisken": list(komb), "tol": round(tol, 4), "n": int(len(idx)),
-                    "sonuc": s, "skor": skor, "ornek": ornek_maclar(son, 6, db)})
+    for r in range(1, KOMB_EN_COK + 1):
+        for komb in combinations(var, r):
+            if {"1", "X", "2"} <= set(komb) or {"1a", "Xa", "2a"} <= set(komb):
+                continue
+            m = maske[r][komb[0]].copy()
+            for k in komb[1:]:
+                m &= maske[r][k]
+            idx = np.flatnonzero(m)
+            if len(idx) < KOMB_MIN_N:
+                continue
+            s, skor = _komb_sonuc(idx, db)
+            son = idx[np.argsort(-db["t"][idx])][:ornek]
+            out.append({"anahtar": "+".join(komb), "degisken": list(komb), "n": int(len(idx)), "tol": round(KOMB_TOL * KAT[r], 4),
+                        "sonuc": s, "skor": skor, "ornek": ornek_maclar(son, ornek, db)})
     return out

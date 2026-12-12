@@ -30,6 +30,10 @@ def calistir(link, dosyalar_json):
             return open(takim[url.rsplit("/", 1)[-1]], encoding="utf-8").read()
         raise KeyError(url)
     veri.GETIR = getir
+    try:  # Nesine'de ilk görülen (açılış) oranlar: oran kombinasyonları için
+        veri.ACILIS = json.load(open(dosyalar["acilis"], encoding="utf-8")) if "acilis" in dosyalar else None
+    except Exception:  # noqa: BLE001
+        veri.ACILIS = None
     try:
         no = veri.mac_no(link)
     except Exception as e:  # noqa: BLE001

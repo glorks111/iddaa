@@ -336,3 +336,9 @@ details.detay[open] > summary::after { content:"－"; }
 .komb summary small { flex:1; color:var(--soluk); font-size:11px; }
 .komb-ic { padding:0 10px 10px; font-size:12px; color:var(--soluk); line-height:1.6; }
 .komb-ic b { color:var(--yazi); }
+.komb-grup { margin:6px 0; } .komb-grup > summary { cursor:pointer; color:var(--mavi); font-weight:700; font-size:13px; padding:6px 2px; }
+.komb-ortak { margin:8px 0 4px; font-size:13px; }
+.komb-ortak > div { display:grid; grid-template-columns:1.4fr .7fr 1fr .8fr; gap:6px; padding:5px 10px; border-radius:8px; }
+.komb-ortak > div:nth-child(even) { background:var(--kart2); }
+.komb-ortak b { color:var(--yazi); } .komb-ortak small, .komb-ortak i { color:var(--soluk); font-style:normal; text-align:right; }
+.komb-ortak-bas { font-size:11px; color:var(--soluk); }

@@ -125,6 +125,15 @@ function sunucuAcilis(no) {
 }
 
 // maçın en büyük oran düşüşü: {ad, ilk, simdi, dusus, saat} ya da null
+// Nesine'de ilk görülen oranlar (telefon kaydı ya da daha eskiyse sunucu kaydı): oran kombinasyonları için
+function acilisOranlari(no) {
+  const yerel = takipOku()[no], sun = sunucuAcilis(no);
+  const k = sun && (!yerel || sun.t0 < yerel.t0) ? sun : yerel;
+  // en az 6 saat önceki kayıt: yeni görülen maçın "açılışı" şimdiki oranı olur, anlamsız
+  if (!k || !k.a || Date.now() - k.t0 < 6 * 3600000) return null;
+  return { ms: [k.a[0], k.a[1], k.a[2]], au: [k.a[3], k.a[4]], t0: k.t0 };
+}
+
 function hareket(no) {
   const yerel = takipOku()[no], sun = sunucuAcilis(no);
   if (!yerel) return null;
@@ -694,6 +703,7 @@ async function analizEt(link, etiket) {
     const no = macNo(link);
     const k = no ? kirp(no, nesine, iddaa) : { nesine: nesine || '{"sg":{"EA":[]}}', iddaa };
     const veriler = { nesine: k.nesine, iddaa: k.iddaa, config };
+    if (no) { const ac = acilisOranlari(no); if (ac) veriler.acilis = JSON.stringify(ac); }
     if (no) {  // takım formu, puan durumu, rekabet geçmişi (Nesine istatistik); alınamazsa analiz yine yapılır
       const tur = ["CornerAndCards", "LeagueTable", "CompetitionHistory"];
       const st = await Promise.all(tur.map((t) => indir(`https://apistats.nesine.com/api/v3/HeadToHead/${no}/${t}`, false)));
@@ -716,7 +726,7 @@ async function analizEt(link, etiket) {
       }
     }
     const g = gecmisOku().filter((x) => String(x.no) !== String(r.no));
-    g.unshift(r);
+    g.unshift(kayitIcin(r));
     gecmisYaz(g.slice(0, MAKS_GECMIS));
     $("analizPerde").classList.add("gizli");
     raporAc(r);
@@ -958,33 +968,49 @@ function gecmisBolum(o) {
   return h.join("");
 }
 
-// eski "oran tablosu" yöntemi: bu maçın oranlarından biri/ikisi/üçü aynı olan geçmiş maçların sonuçları
+// eski "oran tablosu" yöntemi: bu maçın oranlarından 1, 2, 3 ya da 4'ü aynı olan geçmiş maçların sonuçları
+const KOMB_AD = { "1": "MS 1", X: "MS X", "2": "MS 2", "Ü": "2.5 Üst", AH: "Asya H.", "1a": "MS 1 açılış", Xa: "MS X açılış", "2a": "MS 2 açılış", "Üa": "2.5Ü açılış" };
+// geçmiş kaydı telefonda yer kaplamasın: kombinasyonların örnek maçları kaydedilmez (yalnız açık raporda var)
+function kayitIcin(r) {
+  const k = r.ozet && r.ozet.kombinasyon;
+  if (!k) return r;
+  const c = Object.assign({}, r, { ozet: Object.assign({}, r.ozet, { kombinasyon: Object.assign({}, k, {
+    liste: k.liste.map((x) => ({ degisken: x.degisken, oranlar: x.oranlar, n: x.n, s: x.s, skor: x.skor, ornek: [] })) }) }) });
+  return c;
+}
+
 function kombinasyonBolum(k) {
-  const AD = { "1": "MS 1", X: "MS X", "2": "MS 2", "Ü": "2.5 Üst" };
+  if (k.adlar) k.liste.forEach((x) => { if (!x.sonuc) { x.sonuc = {}; k.adlar.forEach((ad, i) => (x.sonuc[ad] = x.s[i] / 1000)); } });
   const sut = ["MS 1", "MS X", "MS 2", "2.5 Üst", "KG Var"];
   const kisa = { "MS 1": "1", "MS X": "X", "MS 2": "2", "2.5 Üst": "2.5Ü", "KG Var": "KG" };
-  const hucre = (v, en) => `<i class="${v === en ? "en" : ""}">${Math.round(v * 100)}</i>`;
+  const yz = (v) => Math.round(v * 100);
+  const degerYaz = (v, o) => (v === "AH" ? `${o > 0 ? "+" : ""}${o}` : oran(o));
   const satir = (x) => {
     const en = Math.max(x.sonuc["MS 1"], x.sonuc["MS X"], x.sonuc["MS 2"]);
     const iyms = Object.keys(x.sonuc).filter((q) => q.startsWith("İY/MS")).sort((a, b) => x.sonuc[b] - x.sonuc[a]).slice(0, 3);
-    return `<details class="komb"><summary><span class="komb-ad">${x.degisken.map((v) => `<b>${AD[v]}</b> ${oran(x.oranlar[v])}`).join(" + ")}</span><small>${x.n.toLocaleString("tr")} maç</small>
-      <span class="komb-say">${sut.map((q) => hucre(x.sonuc[q], ["MS 1", "MS X", "MS 2"].includes(q) ? en : -1)).join("")}</span></summary>
+    return `<details class="komb"><summary><span class="komb-ad">${x.degisken.map((v) => `<b>${KOMB_AD[v]}</b> ${degerYaz(v, x.oranlar[v])}`).join(" + ")}</span><small>${x.n.toLocaleString("tr")} maç</small>
+      <span class="komb-say">${sut.map((q) => `<i class="${["MS 1", "MS X", "MS 2"].includes(q) && x.sonuc[q] === en ? "en" : ""}">${yz(x.sonuc[q])}</i>`).join("")}</span></summary>
       <div class="komb-ic">
-        <div>İY: 1 %${Math.round(x.sonuc["İY 1"] * 100)} · X %${Math.round(x.sonuc["İY X"] * 100)} · 2 %${Math.round(x.sonuc["İY 2"] * 100)} · İY 0.5 Üst %${Math.round(x.sonuc["İY 0.5 Üst"] * 100)}</div>
-        <div>İY/MS: ${iyms.map((q) => `<b>${esc(q.slice(6))}</b> %${Math.round(x.sonuc[q] * 100)}`).join(" · ")}</div>
-        <div>Gol: 1.5 Üst %${Math.round(x.sonuc["1.5 Üst"] * 100)} · 3.5 Üst %${Math.round(x.sonuc["3.5 Üst"] * 100)} · Skor: ${x.skor.map((y) => `<b>${esc(y.skor)}</b> %${Math.round(y.p * 100)}`).join(" · ")}</div>
+        <div>İY: 1 %${yz(x.sonuc["İY 1"])} · X %${yz(x.sonuc["İY X"])} · 2 %${yz(x.sonuc["İY 2"])} · İY 0.5 Üst %${yz(x.sonuc["İY 0.5 Üst"])}</div>
+        <div>İY/MS: ${iyms.map((q) => `<b>${esc(q.slice(6))}</b> %${yz(x.sonuc[q])}`).join(" · ")}</div>
+        <div>Gol: 1.5 Üst %${yz(x.sonuc["1.5 Üst"])} · 3.5 Üst %${yz(x.sonuc["3.5 Üst"])} · Skor: ${x.skor.map((y) => `<b>${esc(y.skor)}</b> %${yz(y.p)}`).join(" · ")}</div>
         <div class="ornekler">${x.ornek.map((y) => `<div><span class="soluk">${esc(y.tarih.slice(3))} · ${esc(y.lig)}</span><span>${esc(y.ev)} - ${esc(y.dep)}</span><b>${esc(y.skor)}</b><small>İY ${esc(y.iy)}</small></div>`).join("")}</div>
       </div></details>`;
   };
+  const bas = `<div class="komb-bas"><span>Kombinasyon</span><span class="komb-say">${sut.map((q) => `<i>${kisa[q]}</i>`).join("")}</span></div>`;
+  const gruplar = [1, 2, 3, 4].map((r) => k.liste.filter((x) => x.degisken.length === r).sort((a, b) => b.n - a.n)).filter((g) => g.length);
   const b = k.beklenen || {};
   const t = k.test;
-  return `<div class="bolum-bas">🧮 Oran kombinasyonları</div>
-  <div class="tahmin"><div class="ek" style="margin-top:0">Bu maçın oranlarından <b>biri, ikisi ya da üçü aynı</b> olan eski maçlar (${(k.toplam || 0).toLocaleString("tr")} maç içinden) ve sonuçları, yüzde olarak. Satıra dokun: İY, İY/MS, skor ve örnek maçlar.</div>
-    <div class="komb-bas"><span>Kombinasyon</span><span class="komb-say">${sut.map((q) => `<i>${kisa[q]}</i>`).join("")}</span></div>
-    ${k.liste.map(satir).join("")}
-    ${b["MS 1"] != null ? `<div class="komb-bas bu"><span>Bu maçın kendi oranı</span><span class="komb-say">${sut.map((q) => `<i>${b[q] != null ? Math.round(b[q] * 100) : "–"}</i>`).join("")}</span></div>` : ""}
-    ${k.tutarli && k.tutarli.length ? `<div class="ipucu">Bütün kombinasyonlarda %60+ gelen: ${k.tutarli.slice(0, 4).map((x) => `<b>${esc(x.ad)}</b> %${Math.round(x.en_az * 100)}–${Math.round(x.en_cok * 100)}`).join(" · ")}</div>` : ""}
-    <div class="ek">Tek oranlı satırlar (ör. yalnız MS 1 aynı) diğer oranları karıştırır; en anlamlısı en alttaki üçlü (1 + X + 2.5 aynı). KG oranı eski veride yok.</div>
+  const dg = k.degiskenler || {};
+  const ortak = (k.ortak || []).filter((x) => x.orta >= 0.12).slice(0, 14);
+  return `<div class="bolum-bas">🧮 Oran kombinasyonları · ${k.liste.length} kombinasyon</div>
+  <div class="tahmin"><div class="ek" style="margin-top:0">Bu maçın ${Object.keys(dg).length} oranı (${Object.keys(KOMB_AD).filter((v) => v in dg).map((v) => `${KOMB_AD[v]} <b>${degerYaz(v, dg[v])}</b>`).join(", ")}) ile kurulabilen bütün 1'li, 2'li, 3'lü ve 4'lü kombinasyonlar. Her birinde o oranları <b>aynı</b> olan eski maçların (${(k.toplam || 0).toLocaleString("tr")} maç içinden) sonuçları.</div>
+    <div class="komb-ortak"><div class="komb-ortak-bas"><span>Sonuç</span><span>ortanca</span><span>en az–en çok</span><span>%60+ olan</span></div>
+      ${ortak.map((x) => `<div><span>${esc(x.ad)}</span><b>%${yz(x.orta)}</b><small>%${yz(x.en_az)}–${yz(x.en_cok)}</small><i>${x.u60}/${k.liste.length}</i></div>`).join("")}</div>
+    <div class="ek">Yukarıdaki tablo bütün kombinasyonların ortak görüşü: "%60+ olan" = o sonucun kaç kombinasyonda %60 ve üstü geldiği.</div>
+    ${b["MS 1"] != null ? `<div class="komb-bas bu"><span>Bu maçın kendi oranı</span><span class="komb-say">${sut.map((q) => `<i>${b[q] != null ? yz(b[q]) : "–"}</i>`).join("")}</span></div>` : ""}
+    ${gruplar.map((g) => `<details class="komb-grup"${g[0].degisken.length >= 3 ? " open" : ""}><summary>${g[0].degisken.length} oran aynı · ${g.length} kombinasyon</summary>${bas}${g.map(satir).join("")}</details>`).join("")}
+    <div class="ek">Tek oranlı satırlar diğer oranları karıştırır; oran sayısı arttıkça eski maçlar bu maça daha çok benzer ama sayıları azalır. Asya handikap Nesine'de yok: çizgisi bu maçın oranlarından hesaplandı. Açılış = Nesine'de ilk görülen oran. KG ve İY/MS oranları eski veride yok; bunların <b>sonuçları</b> her satırda var.</div>
     ${t ? `<div class="ek soluk">Test: ${t.n.toLocaleString("tr")} eski maçta kombinasyon piyasadan belirgin ayrıldığında (${t.uyari} kez) sonuç piyasaya uydu. "Daha çok gelir" dediğinde kombinasyon %${t.yuksek[0]}, piyasa %${t.yuksek[1]}, gerçek <b>%${t.yuksek[2]}</b>; "daha az gelir" dediğinde kombinasyon %${t.dusuk[0]}, piyasa %${t.dusuk[1]}, gerçek <b>%${t.dusuk[2]}</b>. Tabloyu bilgi olarak oku, fırsat sinyali değil.</div>` : ""}
   </div>`;
 }

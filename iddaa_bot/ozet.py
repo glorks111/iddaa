@@ -626,38 +626,78 @@ def _fark(sonuc, bul, p_ms, p_kg, p_iyms, p_skor, g):
     return {"artik": sec(artik, 5), "eksik": sec(eksik, 3, 1)}
 
 
+def _ah_hesap(pg):
+    """Model gol dağılımından Asya handikap: ev olasılığının %50'ye en yakın olduğu çeyrek çizgi ve o olasılık."""
+    import numpy as np
+    D = (GOL.H - GOL.A).ravel()
+    P = np.asarray(pg).ravel()
+
+    def yarim(c):  # tam/yarım çizgi: iade hariç ev kazanma olasılığı
+        w, l = P[D + c > 1e-9].sum(), P[D + c < -1e-9].sum()
+        return w / (w + l) if w + l > 0 else 0.5
+    en = None
+    for c4 in range(-14, 15):
+        c = c4 / 4
+        p = (yarim(c - 0.125 * 2) + yarim(c + 0.125 * 2)) / 2 if c4 % 2 else yarim(c)
+        if en is None or abs(p - 0.5) < abs(en[1] - 0.5):
+            en = (c, float(p))
+    return en
+
+
 def _kombinasyon(bul, pg):
-    """Nesine'nin 1-X-2 ve 2.5 Alt/Üst oranlarından biri/ikisi/üçü aynı olan geçmiş maçların sonuçları.
-    beklenen: bu maçın kendi oranlarının (model) verdiği ihtimal; sapma bununla karşılaştırılır."""
+    """Nesine oranlarının (MS 1-X-2, 2.5 Alt/Üst, Asya handikap karşılığı, ilk görülen açılış oranları) bütün
+    1'li…4'lü kombinasyonları: her birinde o oranları aynı olan geçmiş maçların sonuçları.
+    Not: sapmalar "fırsat" olarak işaretlenmez. Geri test (2023-07 sonrası 25 bin maç, kombinasyonlar yalnız
+    öncesinden): 1-X-2 + 2.5 aynı olan geçmiş maçlar piyasadan belirgin saptığında (≥6 puan, z≥2.5; 346 durum)
+    gerçekleşen piyasaya uydu: "yüksek" denenlerde kombinasyon %47, piyasa %34, gerçek %35; "düşük" denenlerde
+    kombinasyon %23, piyasa %36, gerçek %41."""
+    from . import veri as V
     o = [bul(1, k) for k in ("1", "0", "2")]
     if not all(o):
         return None
-    t = sum(1 / x.oran for x in o)
-    p1, p0, p2 = (1 / x.oran / t for x in o)
+    adil = lambda xs: [1 / x / sum(1 / y for y in xs) for x in xs]  # noqa: E731
+    p1, p0, p2 = adil([x.oran for x in o])
     u, al = bul(101, "2.5 Üst", 2.5), bul(101, "2.5 Alt", 2.5)
-    pu = (1 / u.oran) / (1 / u.oran + 1 / al.oran) if (u and al) else None
-    liste = G.kombinasyonlar(p1, p0, p2, pu, pu_gercek=pu is not None)
+    pu = adil([u.oran, al.oran])[0] if (u and al) else None
+    deger = {"1": p1, "X": p0, "2": p2, "Ü": pu}
+    oran = {"1": o[0].oran, "X": o[1].oran, "2": o[2].oran, "Ü": u.oran if u else None}
+    if pg is not None:
+        ah = _ah_hesap(pg)
+        deger["AH"] = ah
+        oran["AH"] = ah[0]
+    ac = getattr(V, "ACILIS", None) or {}
+    ms_a, au_a = ac.get("ms"), ac.get("au")  # Nesine'de ilk görülen oranlar (uygulamanın/sunucunun kaydı)
+    if ms_a and all(ms_a):
+        for k, v, x in zip(("1a", "Xa", "2a"), adil(ms_a), ms_a):
+            deger[k], oran[k] = v, x
+    if au_a and all(au_a) and pu is not None:
+        deger["Üa"], oran["Üa"] = adil([au_a[1], au_a[0]])[0], au_a[1]
+    liste = G.kombinasyonlar(deger)
     if not liste:
         return None
-    oran = {"1": o[0].oran, "X": o[1].oran, "2": o[2].oran, "Ü": u.oran if u else None}
+    for k in liste:
+        k["oranlar"] = {v: oran[v] for v in k["degisken"]}
     bek = {"MS 1": p1, "MS X": p0, "MS 2": p2}
     if pg is not None:
         H, A, T = GOL.H, GOL.A, GOL.T
         bek.update({"1.5 Üst": float(pg[T > 1.5].sum()), "2.5 Üst": pu if pu is not None else float(pg[T > 2.5].sum()),
                     "3.5 Üst": float(pg[T > 3.5].sum()), "KG Var": float(pg[(H > 0) & (A > 0)].sum())})
-    # Not: kombinasyon sonucunun piyasadan sapması "fırsat" olarak işaretlenmez. Geri test (2023-07 sonrası
-    # 25 bin maç, kombinasyonlar yalnız öncesinden): 1-X-2 + 2.5 aynı olan geçmiş maçlar piyasadan belirgin
-    # saptığında (≥6 puan, z≥2.5; 346 durum) gerçekleşen piyasaya uydu: "yüksek" denenlerde kombinasyon %47,
-    # piyasa %34, gerçek %35; "düşük" denenlerde kombinasyon %23, piyasa %36, gerçek %41.
+    # kombinasyonların ortak görüşü: her sonuç için kombinasyonlardaki yüzdelerin ortancası, en azı, en çoğu ve
+    # kaç kombinasyonda %50/%60 üstü çıktığı (eski tablolarda "kaç satır ne diyor" sayımı)
+    ortak = []
+    for ad in liste[0]["sonuc"]:
+        d = sorted(k["sonuc"][ad] for k in liste)
+        ortak.append({"ad": ad, "orta": d[len(d) // 2], "en_az": d[0], "en_cok": d[-1],
+                      "u50": sum(x >= 0.5 for x in d), "u60": sum(x >= 0.6 for x in d)})
+    ortak.sort(key=lambda x: -x["orta"])
+    # sıkıştır: sonuç adları bir kez, her kombinasyonda binde değerler listesi (241 kombinasyon ~250 KB -> ~90 KB)
+    adlar = list(liste[0]["sonuc"].keys())
     for k in liste:
-        k["oranlar"] = {v: oran[v] for v in k["degisken"]}
-    # bütün kombinasyonlarda tutarlı yüksek çıkan sonuçlar (en düşük değer >= %60)
-    adlar = liste[0]["sonuc"].keys()
-    tutarli = []
-    for ad in adlar:
-        d = [k["sonuc"][ad] for k in liste]
-        if min(d) >= 0.6:
-            tutarli.append({"ad": ad, "en_az": round(min(d), 4), "en_cok": round(max(d), 4)})
-    return {"liste": liste, "beklenen": {k: round(v, 4) for k, v in bek.items()},
+        k["s"] = [int(round(k["sonuc"][ad] * 1000)) for ad in adlar]
+        del k["sonuc"]
+        k.pop("anahtar", None)
+        k.pop("tol", None)
+    return {"liste": liste, "adlar": adlar, "beklenen": {k: round(v, 4) for k, v in bek.items()}, "ortak": ortak,
+            "degiskenler": {k: oran[k] for k in deger if deger[k] is not None},
             "test": {"n": 25000, "uyari": 346, "yuksek": [47, 34, 35], "dusuk": [23, 36, 41]},
-            "tutarli": sorted(tutarli, key=lambda x: -x["en_az"]), "toplam": int(G.yukle()["n"])}
+            "toplam": int(G.yukle()["n"])}

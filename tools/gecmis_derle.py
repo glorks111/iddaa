@@ -40,6 +40,15 @@ MS_SUTUN = [("PSCH", "PSCD", "PSCA"), ("PSH", "PSD", "PSA"), ("AvgCH", "AvgCD", 
             ("BbAvH", "BbAvD", "BbAvA"), ("B365H", "B365D", "B365A"), ("WHH", "WHD", "WHA"), ("IWH", "IWD", "IWA"),
             ("LBH", "LBD", "LBA"), ("GBH", "GBD", "GBA"), ("SBH", "SBD", "SBA")]
 EK_MS_SUTUN = [("PSCH", "PSCD", "PSCA"), ("AvgCH", "AvgCD", "AvgCA"), ("B365CH", "B365CD", "B365CA"), ("MaxCH", "MaxCD", "MaxCA")]
+# açılış (maçtan ~2 gün önce) oranları: kapanış sütunu varsa açılış/kapanış farkı = oran hareketi
+MS_ACILIS = [("PSH", "PSD", "PSA"), ("AvgH", "AvgD", "AvgA"), ("B365H", "B365D", "B365A")]
+MS_KAPANIS = [("PSCH", "PSCD", "PSCA"), ("AvgCH", "AvgCD", "AvgCA"), ("B365CH", "B365CD", "B365CA")]
+AU_ACILIS = [("P>2.5", "P<2.5"), ("Avg>2.5", "Avg<2.5"), ("B365>2.5", "B365<2.5")]
+AU_KAPANIS = [("PC>2.5", "PC<2.5"), ("AvgC>2.5", "AvgC<2.5"), ("B365C>2.5", "B365C<2.5")]
+# Asya handikap: (çizgi sütunu, ev oranı, deplasman oranı); kapanış önce
+AH_SUTUN = [("AHCh", "PSCAHH", "PSCAHA"), ("AHCh", "AvgCAHH", "AvgCAHA"), ("AHCh", "B365CAHH", "B365CAHA"),
+            ("AHh", "PSAHH", "PSAHA"), ("AHh", "AvgAHH", "AvgAHA"), ("AHh", "B365AHH", "B365AHA"),
+            ("BbAHh", "BbAvAHH", "BbAvAHA")]
 AU_SUTUN = [("PC>2.5", "PC<2.5"), ("P>2.5", "P<2.5"), ("AvgC>2.5", "AvgC<2.5"), ("Avg>2.5", "Avg<2.5"),
             ("BbAv>2.5", "BbAv<2.5"), ("B365>2.5", "B365<2.5")]
 
@@ -101,6 +110,37 @@ def _ekle(sut, tindeks, takimlar, t, lig, ev, dep, ms, au, fh, fa, ek):
     sut["fa"].append(fa)
     for k in ("hh", "ha", "ce", "cd", "ye", "yd", "re", "rd"):
         sut[k].append(ek.get(k, -1))
+    # açılış 1-X-2 / 2.5 Üst olasılığı (yalnız kapanış ayrıca varsa; yoksa -1) ve Asya handikap
+    msa, aua = ek.get("msa"), ek.get("aua")
+    pa = marj_ayikla(list(msa)) if msa else (-1, -1, -1)
+    for k, v in zip(("a1", "a0", "a2"), pa):
+        sut[k].append(int(round(float(v) * 10000)) if msa else -1)
+    sut["au_a"].append(int(round(float(marj_ayikla(list(aua))[0]) * 10000)) if aua else -1)
+    ah = ek.get("ah")
+    sut["ahc"].append(int(round(ah[0] * 4)) if ah else -99)  # ev sahibi çizgisi ×4 (-0.75 -> -3)
+    sut["ahp"].append(int(round(float(marj_ayikla([ah[1], ah[2]])[0]) * 10000)) if ah else -1)
+
+
+def _ilk_grup(r, gruplar):
+    return next((tuple(sayi(r.get(c)) for c in cs) for cs in gruplar if all(sayi(r.get(c)) for c in cs)), None)
+
+
+def _hareket_ah(r):
+    out = {}
+    if _ilk_grup(r, MS_KAPANIS):
+        out["msa"] = _ilk_grup(r, MS_ACILIS)
+    if _ilk_grup(r, AU_KAPANIS):
+        out["aua"] = _ilk_grup(r, AU_ACILIS)
+    for c, h, a in AH_SUTUN:
+        try:
+            cizgi = float(r.get(c))
+        except (TypeError, ValueError):
+            continue
+        oh, oa = sayi(r.get(h)), sayi(r.get(a))
+        if oh and oa and abs(cizgi * 4 - round(cizgi * 4)) < 1e-6:
+            out["ah"] = (cizgi, oh, oa)
+            break
+    return out
 
 
 def _pu_tahmin(sut):
@@ -123,7 +163,8 @@ def main():
     ligler = list(LIGLER) + list(EK_LIGLER)
     lig_adlari = [LIGLER[k] for k in LIGLER] + [f"{v} 1. Lig" for v in EK_LIGLER.values()]
     takimlar, tindeks = [], {}
-    sut = {k: [] for k in ("t", "l", "e", "d", "p1", "p0", "p2", "pu", "fh", "fa", "hh", "ha", "ce", "cd", "ye", "yd", "re", "rd")}
+    sut = {k: [] for k in ("t", "l", "e", "d", "p1", "p0", "p2", "pu", "fh", "fa", "hh", "ha", "ce", "cd", "ye", "yd", "re", "rd",
+                           "a1", "a0", "a2", "au_a", "ahc", "ahp")}
     for sezon in SEZONLAR:
         for lig in LIGLER:
             ham = indir(sezon, lig)
@@ -144,6 +185,7 @@ def main():
                     continue
                 ek = {k: tam(r.get(c)) for k, c in (("hh", "HTHG"), ("ha", "HTAG"), ("ce", "HC"), ("cd", "AC"),
                                                     ("ye", "HY"), ("yd", "AY"), ("re", "HR"), ("rd", "AR"))}
+                ek.update(_hareket_ah(r))
                 _ekle(sut, tindeks, takimlar, t, ligler.index(lig), r["HomeTeam"].strip(), r["AwayTeam"].strip(),
                       ms, au, tam(r["FTHG"]), tam(r["FTAG"]), ek)
                 n += 1
